@@ -286,9 +286,13 @@ Claude:
     每次下发先清空该 agent 里的 router 条目与其全部模型，再按「当前网关模型清单」整条重写，
     因此已从网关移除的模型不会残留（普通「通用模型下发」dispatchCommonModel 仍是合并语义）
     AUTOROUTE_REBUILD 为每个 agent 提供 before / clear / after 三个钩子（apis 不匹配时完全不清理，避免先删再报协议错）：
-      协议：由 AUTOROUTE_APP_APIS（各 agent 真实能表达的协议）+ AUTOROUTE_API_PRIORITY（responses > anthropic > chat）
-        选出 pickGatewayApi(app)，写入后记进 takeover[app].api。协议变化属于接管指纹的一部分，
-        升级后由 dispatch.syncGatewayProtocols 在启动/进入时把旧协议的托管 agent 重建一次（指纹不符则不覆盖）
+      协议：网关只提供三种入站 API 格式（chat / response / message，即 openai-completions /
+        openai-responses / anthropic-messages，GATEWAY_API_FORMATS），下发弹窗里每个 Agent 都可单独选择
+        （选项按 AUTOROUTE_APP_APIS 过滤）；不选时仍按 AUTOROUTE_APP_APIS + AUTOROUTE_API_PRIORITY
+        （responses > anthropic > chat）自动挑选 pickGatewayApi(app)。显式选择会被校验能力并记进
+        takeover[app].api + apiPinned=true；未显式选择记 apiPinned=false。协议变化属于接管指纹的一部分，
+        自动同步 / 重试沿用记录里的 api（含用户显式选择）；升级后由 dispatch.syncGatewayProtocols 在启动/进入时
+        只把未 pin 且协议与当前自动选择不一致的托管 agent 重建一次（指纹不符则不覆盖）
       生效与启用（网关下发即「改用网关模型」，不再继承原生效状态；首次下发同样执行 after）：
         Claude 激活 router 配置（写 settings.json 托管 env + 额外字段合并、改 active_config_id
         激活指针），同时确保 ~/.claude.json 的 hasCompletedOnboarding = true（「跳过登录验证」未开启则点开）；
@@ -558,17 +562,20 @@ Grok Build（xAI 官方编码 CLI，命令 `grok`）:
     （google 拒绝）；供应商名经 providerKeyFor 确定性清洗为 TOML 裸键（中文/符号名 → ASCII 骨架 + 稳定哈希，upsert 幂等）；
     写入形态 = [model_providers.<key>] 连接信息 + [model.<模型ID>]（model_provider 引用）+ 首次无默认时补 models.default；
     context_window / max_completion_tokens 写在模型条目上（不写供应商，避免同供应商多模型互相覆盖）
-  网关下发：协议按「agent 能表达的协议」+ 全局优先级选（dispatch.js 的 AUTOROUTE_APP_APIS / AUTOROUTE_API_PRIORITY）：
+  网关下发：协议可按下发弹窗里的选择（仅三种入站格式：openai-completions / openai-responses /
+    anthropic-messages，能力表 AUTOROUTE_APP_APIS 过滤 + 校验），未选择时按「agent 能表达的协议」+
+    全局优先级 AUTOROUTE_API_PRIORITY 自动挑选 pickGatewayApi(app)：
     优先级 openai-responses > anthropic-messages > openai-completions；能力表直接取各 dispatchTo* 的枚举表
     （claude 只有 anthropic-messages，codex 只有 responses，cline 只有 chat，qoder 只有 anthropic|chat，
-    其余三个都能表达）。未登记的新 agent 退回 chat（所有 agent 都能收）。baseUrl 仍按各自是否自带 /v1 决定。
+    其余三种都能表达）。未登记的新 agent 退回 chat（所有 agent 都能收）。baseUrl 仍按各自是否自带 /v1 决定。
     ⚠️ grok 不能落到 anthropic-messages：它对 Anthropic Messages 流式响应只从 `message_start` 读输入侧用量
        （input_tokens / cache_read_input_tokens / cache_creation_input_tokens），而网关的真实输入值只能在上游
        响应结束时得到、写在 `message_delta`（message_start 恒为 0），于是 grok 的 usage.json 只剩输出、输入恒 0。
        responses / chat_completions 都在流末尾整包报 usage，grok 能完整读到 → 按优先级它取 responses。
-    协议进接管指纹（takeover[app].api），因此协议变更会使旧记录失配。dispatch.syncGatewayProtocols 在启动/进入时
-    把「记录协议 != 当前应下发协议」且指纹仍一致的托管 agent 重建一次并刷新指纹；指纹不符（用户手动改过 router）
-    则不覆盖，交由 getAutoRouteTakeover 去解除接管。
+    协议进接管指纹（takeover[app].api；apiPinned 标记用户显式选择），因此协议变更会使旧记录失配。
+    dispatch.syncGatewayProtocols 在启动/进入时只把「未 pin 且记录协议 != 当前自动协议」且指纹仍一致的
+    托管 agent 重建一次并刷新指纹；显式 pin 的选择保持不变；指纹不符（用户手动改过 router）则不覆盖，
+    交由 getAutoRouteTakeover 去解除接管。
   MCP：[mcp_servers.<name>]（stdio: command/args/env/cwd；http: url/headers，SSE 用 type = "sse"）。
     开关同时维护顶层 disabled_mcp_servers 名单（不写条目的 enabled，与官方 CLI 行为一致）；
     oauth / setup / tool_timeouts / bearer_token_* 等未知键经 _extra 原样往返

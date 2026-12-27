@@ -900,6 +900,10 @@ const AUTOROUTE_PROVIDER_NAME = "router";
 // 所以能表达 responses 的优先 responses，只有 Anthropic 通道的（Claude）才用 anthropic。
 const AUTOROUTE_API_PRIORITY = ["openai-responses", "anthropic-messages", "openai-completions"];
 
+// 网关下发可选的三种 API 格式（对 agent 暴露的入站协议；网关内部会自动与上游协议互转）。
+// 通用库的第四种 google-generative-ai 不在其中：网关不提供 Google 入站端点。
+const GATEWAY_API_FORMATS = ["openai-completions", "openai-responses", "anthropic-messages"];
+
 // 每个 agent 真实能表达的协议：直接取 dispatchTo* 里各自的枚举/守卫表，避免这里再抄一份导致漂移。
 //   claude    Claude Code 只会说 Anthropic Messages
 //   codex     0.166 起 wire_api 只能是 responses
@@ -931,6 +935,42 @@ const pickGatewayApi = (app) => {
     AUTOROUTE_API_PRIORITY.find((api) => supported.includes(api)) ||
     "openai-completions"
   );
+};
+
+// 某 agent 是否能用指定协议对接网关：协议必须在三种网关入站协议内，且在其能力表中
+//（能力表缺项 = 未登记的新 agent，按 pickGatewayApi 的兜底逻辑允许 chat）。
+const gatewayApiSupported = (app, api) => {
+  if (!GATEWAY_API_FORMATS.includes(api)) return false;
+  const supported = AUTOROUTE_APP_APIS[app] || [];
+  return !supported.length || supported.includes(api);
+};
+
+// 下发目标可选协议 + 默认协议，供渲染层的「API 格式」选择器使用（唯一能力表来源，避免前端抄一份）
+const getGatewayDispatchApis = () => {
+  const out = {};
+  for (const app of Object.keys(APP_DISPATCHERS)) {
+    const supported = GATEWAY_API_FORMATS.filter((api) =>
+      (AUTOROUTE_APP_APIS[app] || []).includes(api),
+    );
+    out[app] = {
+      apis: supported.length ? supported : [...GATEWAY_API_FORMATS],
+      default: pickGatewayApi(app),
+    };
+  }
+  return out;
+};
+
+// 解析单个下发目标的协议：显式选择（target.api）优先并校验能力，未选择时沿用优先级自动挑选。
+// apiPinned 记录「用户在下发弹窗里选过协议」，持续接管 / 自动同步 / 协议迁移时都保留该选择。
+const resolveGatewayApi = (app, target) => {
+  const requested = target && typeof target.api === "string" ? target.api : "";
+  if (!requested) return { api: pickGatewayApi(app), pinned: false };
+  if (!gatewayApiSupported(app, requested)) {
+    throw new Error(t("service.dispatch.gatewayApiUnsupported", { app, api: requested }));
+  }
+  const pinned =
+    target && typeof target.apiPinned === "boolean" ? target.apiPinned : true;
+  return { api: requested, pinned };
 };
 
 // 历史版本曾以「自动路由」为名下发（中文 ID 不被 Codex 支持），下发成功后顺手清理遗留条目
@@ -1886,12 +1926,19 @@ const dispatchAutoRoute = (targets) => {
     // commandcode 同 grok：按 api 把 chat/completions | responses | messages 拼在 baseURL 后，
     // 不补 /v1，因此网关路径必须带 /v1
     const isCommandCode = (target && target.app) === "commandcode";
+    let apiInfo;
+    try {
+      apiInfo = resolveGatewayApi(target.app, target);
+    } catch (e) {
+      results.push({ app: target.app, ok: false, message: e.message || String(e) });
+      continue;
+    }
     const provider = {
       name: AUTOROUTE_PROVIDER_NAME,
-      // 协议按 agent 能力 + 全局优先级选（见 AUTOROUTE_APP_APIS / AUTOROUTE_API_PRIORITY）：
-      // 能表达 responses 的走 responses，只有 Anthropic 通道的（Claude）用 anthropic-messages，
-      // 其余退回 chat completions。baseUrl 的写法不用跟着协议变：网关对 /x 与 /v1/x 两种路径都收。
-      api: pickGatewayApi(target && target.app),
+      // 协议：优先用下发时选择的格式（target.api，校验过 agent 能力），未选择时沿用
+      // AUTOROUTE_APP_APIS + AUTOROUTE_API_PRIORITY 自动挑选。baseUrl 的写法不用跟着协议变：
+      // 网关对 /x 与 /v1/x 两种路径都收。
+      api: apiInfo.api,
       apiKey: config.key || "",
       baseUrl: isCodex || isKimi || isZcode || isGrok || isCline || isCommandCode ? `${baseUrl}/v1` : baseUrl,
       models,
@@ -1912,7 +1959,7 @@ const dispatchAutoRoute = (targets) => {
         } catch (e) {
           const message = e.message || String(e);
           results.push({ app: target.app, ok: false, message });
-          takeoverUpdates[target.app] = takeoverError(target.app, message, 0);
+          takeoverUpdates[target.app] = takeoverError(target.app, message, 0, provider.api, apiInfo.pinned);
           continue;
         }
       }
@@ -1949,9 +1996,9 @@ const dispatchAutoRoute = (targets) => {
     // 托管记录：全部成功 → ok + 真实状态指纹；任一失败 → error（保留记录，UI 可重试）
     const failed = targetResults.filter((r) => !r.ok);
     if (failed.length) {
-      takeoverUpdates[target.app] = takeoverError(target.app, failed[0].message, applied.length);
+      takeoverUpdates[target.app] = takeoverError(target.app, failed[0].message, applied.length, provider.api, apiInfo.pinned);
     } else {
-      takeoverUpdates[target.app] = takeoverOk(target.app, applied.length, provider.api);
+      takeoverUpdates[target.app] = takeoverOk(target.app, applied.length, provider.api, apiInfo.pinned);
     }
     results.push(...targetResults);
   }
@@ -1960,24 +2007,39 @@ const dispatchAutoRoute = (targets) => {
 };
 
 // 记录「成功」：从 agent 的真实状态反读快照再算指纹（Claude 的 key 是密文，必须反读落库值）
-const takeoverOk = (app, models, api) => {
+const takeoverOk = (app, models, api, apiPinned) => {
   const rebuild = AUTOROUTE_REBUILD[app];
   let fingerprint = '';
   try {
     fingerprint = fingerprintOf(rebuild && typeof rebuild.snapshot === 'function' ? rebuild.snapshot() : null);
   } catch (e) {
     // 反读失败按同步失败处理：没有指纹的记录不能参与「手动编辑」判定
-    return takeoverError(app, t('service.dispatch.takeoverSnapshotFailed', { message: e && e.message ? e.message : e }), models);
+    return takeoverError(
+      app,
+      t('service.dispatch.takeoverSnapshotFailed', { message: e && e.message ? e.message : e }),
+      models,
+      api,
+      apiPinned,
+    );
   }
-  return { fingerprint, at: Date.now(), state: 'ok', error: '', models: Number(models) || 0, api: String(api || '') };
+  return {
+    fingerprint,
+    at: Date.now(),
+    state: 'ok',
+    error: '',
+    models: Number(models) || 0,
+    api: String(api || ''),
+    apiPinned: !!apiPinned,
+  };
 };
 
-const takeoverError = (app, message, models) => ({
+const takeoverError = (app, message, models, api, apiPinned) => ({
   fingerprint: '',
   at: Date.now(),
   state: 'error',
   error: String(message || ''),
   models: Number(models) || 0,
+  ...(api ? { api: String(api), apiPinned: !!apiPinned } : {}),
 });
 
 const APP_DISPATCHERS = {
@@ -2066,7 +2128,8 @@ const runAutoRouteSyncRetry = () => {
   try {
     for (const app of targets) {
       try {
-        const results = dispatchAutoRoute([{ app }]);
+        const record = live[app] || {};
+        const results = dispatchAutoRoute([{ app, api: record.api, apiPinned: !!record.apiPinned }]);
         if (results.length > 0 && results.every((r) => r.ok)) outcome.synced += 1;
         else {
           const first = results.find((r) => !r.ok);
@@ -2075,7 +2138,9 @@ const runAutoRouteSyncRetry = () => {
       } catch (e) {
         const message = e && e.message ? e.message : String(e);
         outcome.failed.push({ app, error: message });
-        writeTakeoverRecords({ [app]: takeoverError(app, message, (live[app] && live[app].models) || 0) });
+        writeTakeoverRecords({
+          [app]: takeoverError(app, message, (live[app] && live[app].models) || 0, live[app] && live[app].api, !!(live[app] && live[app].apiPinned)),
+        });
       }
     }
   } finally {
@@ -2108,7 +2173,8 @@ const syncManagedAutoRoute = (before, after) => {
   try {
     for (const app of managed) {
       try {
-        const results = dispatchAutoRoute([{ app }]);
+        const record = takeover[app] || {};
+        const results = dispatchAutoRoute([{ app, api: record.api, apiPinned: !!record.apiPinned }]);
         if (results.length > 0 && results.every((r) => r.ok)) outcome.synced += 1;
         else {
           const first = results.find((r) => !r.ok);
@@ -2118,7 +2184,7 @@ const syncManagedAutoRoute = (before, after) => {
         // dispatchAutoRoute 自身抛错（如模型被删空）：把该 app 标为同步失败，UI 可重试
         const message = e && e.message ? e.message : String(e);
         outcome.failed.push({ app, error: message });
-        writeTakeoverRecords({ [app]: takeoverError(app, message, takeover[app].models) });
+        writeTakeoverRecords({ [app]: takeoverError(app, message, takeover[app].models, takeover[app].api, !!takeover[app].apiPinned) });
       }
     }
   } finally {
@@ -2301,7 +2367,10 @@ const syncGatewayProtocols = () => {
   for (const app of autoroute.TAKEOVER_APP_IDS) {
     const record = takeover[app]
     if (!record || record.state !== 'ok' || !record.fingerprint) continue
-    const wanted = pickGatewayApi(app)
+    // 用户在弹窗里显式选过协议（apiPinned）= 保留其选择，不做自动迁移；
+    // 未 pin 的记录仍按当前优先级迁移到应下发协议（升级后协议变更场景）。
+    const pinned = !!record.apiPinned && gatewayApiSupported(app, record.api)
+    const wanted = pinned ? record.api : pickGatewayApi(app)
     if (record.api === wanted) continue
     // 指纹不符 = 用户改过该 agent 的 router 条目：留给 getAutoRouteTakeover 去解除，这里不碰
     const rebuild = AUTOROUTE_REBUILD[app]
@@ -2340,6 +2409,8 @@ module.exports = {
   fingerprintOf,
   // 内部实现导出，供测试/复用
   dispatchToClaude, dispatchToOpencode, dispatchToPi, dispatchToOmp, dispatchToCodex, dispatchToKimi, dispatchToMinimax, dispatchToQoder, dispatchToZcode, dispatchToHermes, dispatchToDsh, dispatchToGrok, dispatchToCline, dispatchToCommandCode,
+  getGatewayDispatchApis,
   // 网关下发协议选择（能力表 + 优先级），供测试直接断言
   pickGatewayApi, AUTOROUTE_APP_APIS, AUTOROUTE_API_PRIORITY,
+  GATEWAY_API_FORMATS,
 }

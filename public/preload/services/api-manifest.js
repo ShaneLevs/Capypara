@@ -549,6 +549,7 @@ module.exports = {
     "getAutoRouteStatsDetail",
     "exportAutoRouteReceipt",
     "dispatchAutoRoute",
+    "getGatewayDispatchApis",
     "flushAutoRouteSync",
     "getAutoRouteTakeover",
     "releaseAutoRouteTakeover",

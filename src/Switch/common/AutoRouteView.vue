@@ -751,11 +751,34 @@ const copy = (text) => {
   MessagePlugin.success(t('common.copied'));
 };
 
-// 下发到 Agent：虚拟供应商「router」写入各 agent（Claude 走 anthropic 协议，其余 openai 兼容；
-// 名称用英文，因为它同时作为 Codex model_providers 的 ID，仅支持英文）
+// 下发到 Agent：虚拟供应商「router」写入各 agent（名称用英文，因为它同时作为 Codex
+// model_providers 的 ID，仅支持英文）。每个 Agent 可在下发时选择对接网关的 API 格式：
+// Chat Completions / Responses / Anthropic Messages 三种，默认沿用 preload 的自动优先级。
 const dispatchDialog = ref(false);
 const dispatchSubmitting = ref(false);
 const dispatchTargets = ref([]);
+const dispatchTargetApis = ref({});
+const dispatchApis = ref({});
+const API_FORMAT_LABEL_KEYS = {
+  "openai-completions": "commonApp.autoRoute.apiFormatChat",
+  "openai-responses": "commonApp.autoRoute.apiFormatResponses",
+  "anthropic-messages": "commonApp.autoRoute.apiFormatMessages",
+};
+const loadGatewayDispatchApis = () => {
+  try {
+    dispatchApis.value = window.services.getGatewayDispatchApis() || {};
+  } catch (e) {
+    dispatchApis.value = {};
+  }
+};
+const apiFormatLabel = (api) => (API_FORMAT_LABEL_KEYS[api] ? t(API_FORMAT_LABEL_KEYS[api]) : api);
+const dispatchApiInfo = (app) => dispatchApis.value[app] || { apis: [], default: "" };
+const dispatchApiOptions = (app) =>
+  dispatchApiInfo(app).apis.map((api) => ({ label: apiFormatLabel(api), value: api }));
+const dispatchApiOf = (app) => dispatchTargetApis.value[app] || dispatchApiInfo(app).default;
+const onDispatchApiChange = (app, value) => {
+  dispatchTargetApis.value = { ...dispatchTargetApis.value, [app]: value };
+};
 const dispatchTargetValues = computed(() => AGENT_DISPATCH_OPTIONS.value.map((opt) => opt.value));
 const allDispatchTargetsSelected = computed(
   () =>
@@ -770,6 +793,13 @@ const toggleAllDispatchTargets = () => {
 const openDispatchDialog = () => {
   if (modelCount.value === 0)
     return MessagePlugin.warning(isMappingMode.value ? t('commonApp.autoRoute.mappingRequired') : t('commonApp.autoRoute.modelsRequired'));
+  loadGatewayDispatchApis();
+  const defaults = {};
+  for (const opt of AGENT_DISPATCH_OPTIONS.value) {
+    const info = dispatchApiInfo(opt.value);
+    defaults[opt.value] = info.default || "";
+  }
+  dispatchTargetApis.value = defaults;
   dispatchTargets.value = [];
   dispatchDialog.value = true;
 };
@@ -780,7 +810,12 @@ const handleDispatch = async () => {
   cancelPendingSync();
   dispatchSubmitting.value = true;
   try {
-    const results = await window.services.dispatchAutoRoute(dispatchTargets.value.map((app) => ({ app })));
+    const results = await window.services.dispatchAutoRoute(
+      dispatchTargets.value.map((app) => {
+        const api = dispatchApiOf(app);
+        return api ? { app, api } : { app };
+      })
+    );
     const byApp = {};
     results.forEach((r) => {
       if (!byApp[r.app]) byApp[r.app] = { ok: 0, fail: 0, err: "" };
@@ -1474,7 +1509,7 @@ onUnmounted(() => {
     <!-- 下发到 Agent 弹窗 -->
     <Dialog
       v-model:visible="dispatchDialog"
-      width="520px"
+      width="580px"
       dialog-class-name="autoroute-dispatch-dialog"
       :confirm-btn="{ content: t('commonApp.autoRoute.dispatch'), theme: 'primary', loading: dispatchSubmitting }"
       @confirm="handleDispatch"
@@ -1509,10 +1544,22 @@ onUnmounted(() => {
           </Button>
         </div>
         <CheckboxGroup v-model="dispatchTargets" class="autoroute-dispatch-agents">
-          <label v-for="opt in AGENT_DISPATCH_OPTIONS" :key="opt.value" class="autoroute-dispatch-agent">
-            <Checkbox :value="opt.value">{{ opt.label }}</Checkbox>
-          </label>
+          <div v-for="opt in AGENT_DISPATCH_OPTIONS" :key="opt.value" class="autoroute-dispatch-agent">
+            <label class="autoroute-dispatch-agent-label">
+              <Checkbox :value="opt.value">{{ opt.label }}</Checkbox>
+            </label>
+            <Select
+              :value="dispatchApiOf(opt.value)"
+              :options="dispatchApiOptions(opt.value)"
+              size="small"
+              class="autoroute-dispatch-agent-api"
+              :disabled="!dispatchTargets.includes(opt.value) || dispatchApiOptions(opt.value).length <= 1"
+              :popup-props="{ overlayClassName: 'autoroute-cascader-popup' }"
+              @change="(val) => onDispatchApiChange(opt.value, val)"
+            />
+          </div>
         </CheckboxGroup>
+        <div class="autoroute-dispatch-api-hint">{{ t('commonApp.autoRoute.dispatchApiHint') }}</div>
       </div>
     </Dialog>
 

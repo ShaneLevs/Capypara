@@ -169,6 +169,7 @@
       "selectModel": "Select a model",
       "selectTargetAgent": "Select at least one target agent",
       "unknownTargetAgent": "Unknown target agent",
+      "gatewayApiUnsupported": "Target {app} does not support API format {api}",
       "routeMappingRequired": "Add a model mapping in Common Config · Gateway first",
       "routeModelsRequired": "Select the models to expose through the gateway in Common Config · Auto Gateway first",
       "takeoverSnapshotFailed": "Failed to read the router entry: {message}",

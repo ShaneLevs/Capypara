@@ -174,6 +174,7 @@ const sanitizeTakeover = (raw) => {
       error: typeof entry.error === "string" ? entry.error : "",
       models: Number.isFinite(models) && models > 0 ? Math.floor(models) : 0,
       api: typeof entry.api === "string" ? entry.api : "",
+      apiPinned: entry.apiPinned === true,
     };
   }
   return out;

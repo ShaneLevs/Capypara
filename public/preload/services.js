@@ -504,6 +504,7 @@ window.services = {
   getAutoRouteStatsDetail: autoroute.getAutoRouteStatsDetail,
   exportAutoRouteReceipt: autoroute.exportAutoRouteReceipt,
   dispatchAutoRoute: dispatch.dispatchAutoRoute,
+  getGatewayDispatchApis: dispatch.getGatewayDispatchApis,
   // 立即执行排队中的托管同步（写配置后只排队，页面需要结果 / 下发前要清空队列）
   flushAutoRouteSync: dispatch.flushAutoRouteSync,
   getAutoRouteTakeover: dispatch.getAutoRouteTakeover,

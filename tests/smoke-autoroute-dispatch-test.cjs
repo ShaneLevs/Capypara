@@ -783,5 +783,34 @@ const grokRouterKey = grokSvc2.providerKeyFor('router')
 dispatchTo(['grok'])
 eq(grokSvc2.getGrokProviderList().find((p) => p.name === grokRouterKey).apiBackend, 'responses', 'grok：网关下发走 responses（不再 messages）')
 
+// ==================== 22. 下发时显式选择 API 格式（chat / response / message） ====================
+console.log('22. 下发时显式选择 API 格式')
+const dispatchApis = dispatch.getGatewayDispatchApis()
+eq(dispatch.GATEWAY_API_FORMATS, ['openai-completions', 'openai-responses', 'anthropic-messages'], '网关下发只提供三种 API 格式')
+eq(dispatchApis.claude.apis, ['anthropic-messages'], 'claude：只能选 Anthropic Messages')
+eq(dispatchApis.codex.apis, ['openai-responses'], 'codex：只能选 Responses')
+eq(dispatchApis.cline.apis, ['openai-completions'], 'cline：只能选 Chat Completions')
+eq(dispatchApis.pi.apis, dispatch.GATEWAY_API_FORMATS, 'pi：三种都可选')
+eq(dispatchApis.pi.default, 'openai-responses', 'pi：默认仍是自动优先级 responses')
+// 显式把 pi 改成 chat、grok 改成 messages（验证不再被自动优先级覆盖）
+setGatewayModels(['m-a'])
+const explicitPi = dispatch.dispatchAutoRoute([{ app: 'pi', api: 'openai-completions' }])
+ok(explicitPi.every((r) => r.ok), 'pi：显式选择 chat 下发成功')
+eq(pi.readPiModels().providers.router.api, 'openai-completions', 'pi：写入的协议 = 显式选择的 chat')
+const explicitTakeover = autoroute.readAutoRouteConfig().takeover
+eq(explicitTakeover.pi.api, 'openai-completions', 'pi：接管记录保存显式协议')
+eq(explicitTakeover.pi.apiPinned, true, 'pi：显式选择标记为 apiPinned')
+// 协议迁移不能覆盖用户显式选择（即使它 != 自动优先级）
+eq(dispatch.syncGatewayProtocols().migrated, [], '显式选择后协议迁移不覆盖用户选择')
+eq(pi.readPiModels().providers.router.api, 'openai-completions', '协议迁移后 pi 仍是 chat')
+// 不支持该协议的 agent 明确报错，不静默退化
+const unsupportedClaude = dispatch.dispatchAutoRoute([{ app: 'claude', api: 'openai-completions' }])
+ok(unsupportedClaude.length > 0 && !unsupportedClaude[0].ok, 'claude：选择 chat 被拒绝')
+// 未显式选择时保持原自动行为
+const autoPi = dispatch.dispatchAutoRoute([{ app: 'pi' }])
+ok(autoPi.every((r) => r.ok), 'pi：不指定协议时下发成功')
+eq(pi.readPiModels().providers.router.api, 'openai-responses', 'pi：未指定协议仍按优先级取 responses')
+eq(autoroute.readAutoRouteConfig().takeover.pi.apiPinned, false, 'pi：未显式选择不标记 apiPinned')
+
 console.log(`\n通过 ${passed}/${passed + failed}`)
 process.exit(failed === 0 ? 0 : 1)
