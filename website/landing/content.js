@@ -10,22 +10,23 @@
  * `scale` 是光学尺寸补偿：各 SVG 的 viewBox 与内边距不一致（Kimi 是 140×95 的宽图，
  * Command Code 几乎满版），直接按 80% 填充会显得大小不一。数值按「墨迹最长边 ≈ 图标框
  * 62%」归一化得出（icon-*.svg 逐张测量 alpha 包围盒），组件只负责套用。
+ * `website` 是各应用的官方网站，落地页卡片点击后新标签页打开。
  */
 export const agents = [
-  { id: 'claude', name: 'Claude Code', icon: 'icons/icon-claude.svg', scale: 0.96, mcp: true, skill: true, plugin: true, usage: true },
-  { id: 'pi', name: 'Pi Agent', icon: 'icons/icon-pi.svg', scale: 1, mcp: true, skill: true, plugin: true, usage: true },
-  { id: 'opencode', name: 'OpenCode', icon: 'icons/icon-opencode.svg', scale: 0.99, mcp: true, skill: true, plugin: true, usage: true },
-  { id: 'codex', name: 'Codex', icon: 'icons/icon-codex.svg', scale: 1.03, mcp: false, skill: false, plugin: false, usage: true },
-  { id: 'dsh', name: 'DSH', icon: 'icons/icon-dsh.svg', scale: 0.91, mcp: false, skill: false, plugin: false, usage: true },
-  { id: 'grok', name: 'Grok Build', icon: 'icons/icon-grok.svg', scale: 0.78, mcp: true, skill: true, plugin: false, usage: true },
-  { id: 'cline', name: 'Cline', icon: 'icons/icon-cline.svg', scale: 0.97, mcp: true, skill: true, plugin: false, usage: true },
-  { id: 'commandcode', name: 'Command Code', icon: 'icons/icon-commandcode.svg', scale: 0.78, mcp: true, skill: true, plugin: false, usage: true },
-  { id: 'omp', name: 'omp', icon: 'icons/icon-omp.svg', scale: 1.24, mcp: false, skill: false, plugin: false, usage: true },
-  { id: 'kimi', name: 'Kimi Code', icon: 'icons/icon-kimi.svg', scale: 0.84, mcp: false, skill: false, plugin: false, usage: true },
-  { id: 'minimax', name: 'MiniMax Code', icon: 'icons/icon-minimax.svg', scale: 0.85, mcp: false, skill: false, plugin: false, usage: true },
-  { id: 'qoder', name: 'Qoder', icon: 'icons/icon-qoder.svg', scale: 0.91, mcp: false, skill: false, plugin: false, usage: false },
-  { id: 'zcode', name: 'ZCode', icon: 'icons/icon-zcode.svg', scale: 0.92, mcp: false, skill: false, plugin: false, usage: true },
-  { id: 'hermes', name: 'Hermes', icon: 'icons/icon-hermes.svg', scale: 0.91, mcp: false, skill: false, plugin: false, usage: false },
+  { id: 'claude', name: 'Claude Code', icon: 'icons/icon-claude.svg', scale: 0.96, website: 'https://claude.com/product/claude-code', mcp: true, skill: true, plugin: true, usage: true },
+  { id: 'pi', name: 'Pi Agent', icon: 'icons/icon-pi.svg', scale: 1, website: 'https://pi.dev', mcp: true, skill: true, plugin: true, usage: true },
+  { id: 'opencode', name: 'OpenCode', icon: 'icons/icon-opencode.svg', scale: 0.99, website: 'https://opencode.ai', mcp: true, skill: true, plugin: true, usage: true },
+  { id: 'codex', name: 'Codex', icon: 'icons/icon-codex.svg', scale: 1.03, website: 'https://openai.com/codex/', mcp: false, skill: false, plugin: false, usage: true },
+  { id: 'dsh', name: 'DSH', icon: 'icons/icon-dsh.svg', scale: 0.91, website: 'https://www.deepseek.com/harness', mcp: false, skill: false, plugin: false, usage: true },
+  { id: 'grok', name: 'Grok Build', icon: 'icons/icon-grok.svg', scale: 0.78, website: 'https://grok.com/product/build', mcp: true, skill: true, plugin: false, usage: true },
+  { id: 'cline', name: 'Cline', icon: 'icons/icon-cline.svg', scale: 0.97, website: 'https://cline.bot', mcp: true, skill: true, plugin: false, usage: true },
+  { id: 'commandcode', name: 'Command Code', icon: 'icons/icon-commandcode.svg', scale: 0.78, website: 'https://commandcode.ai', mcp: true, skill: true, plugin: false, usage: true },
+  { id: 'omp', name: 'omp', icon: 'icons/icon-omp.svg', scale: 1.24, website: 'https://omp.sh', mcp: false, skill: false, plugin: false, usage: true },
+  { id: 'kimi', name: 'Kimi Code', icon: 'icons/icon-kimi.svg', scale: 0.84, website: 'https://www.kimi.com/code', mcp: false, skill: false, plugin: false, usage: true },
+  { id: 'minimax', name: 'MiniMax Code', icon: 'icons/icon-minimax.svg', scale: 0.85, website: 'https://code.minimax.io', mcp: false, skill: false, plugin: false, usage: true },
+  { id: 'qoder', name: 'Qoder', icon: 'icons/icon-qoder.svg', scale: 0.91, website: 'https://qoder.com', mcp: false, skill: false, plugin: false, usage: false },
+  { id: 'zcode', name: 'ZCode', icon: 'icons/icon-zcode.svg', scale: 0.92, website: 'https://code.z.ai', mcp: false, skill: false, plugin: false, usage: true },
+  { id: 'hermes', name: 'Hermes', icon: 'icons/icon-hermes.svg', scale: 0.91, website: 'https://hermesagent.com', mcp: false, skill: false, plugin: false, usage: false },
 ]
 
 export const capabilityKeys = ['config', 'mcp', 'skill', 'plugin', 'usage']

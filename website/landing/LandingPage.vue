@@ -19,6 +19,7 @@ import AvatarLink from './components/AvatarLink.vue'
 import LaserFlow from './components/LaserFlow.vue'
 import SplitText from './components/SplitText.vue'
 import CountUp from './components/CountUp.vue'
+import LogoLoop from './components/LogoLoop.vue'
 import { agents, landingContent } from './content.js'
 
 const { lang } = useData()
@@ -29,6 +30,7 @@ const asset = (path) => withBase('/' + path)
 const shot = (name, ext = 'png') => asset(`shots/${name}.zh.${ext}`)
 const docsHref = computed(() => withBase(content.value.agentsFooter.href))
 
+const agentRows = [agents.slice(0, 7), agents.slice(7)]
 const caps = ['mcp', 'skill', 'plugin', 'usage']
 const capNames = (agent) => {
   const labels = content.value.capabilityLabels
@@ -293,31 +295,41 @@ onBeforeUnmount(() => {
             <p class="ad-head__lead ad-reveal" :style="{ '--d': '120ms' }">{{ content.sections.agents.lead }}</p>
           </header>
 
-          <ul class="ad-agents">
-            <li
-              v-for="(agent, index) in agents"
-              :key="agent.id"
-              class="ad-reveal"
-              :style="{ '--d': `${140 + index * 30}ms` }"
+          <div class="ad-agents">
+            <LogoLoop
+              v-for="(row, rowIndex) in agentRows"
+              :key="rowIndex"
+              class="ad-agents__loop ad-reveal"
+              :style="{ '--d': `${140 + rowIndex * 60}ms` }"
+              :items="row"
+              :dir="rowIndex === 0 ? 'left' : 'right'"
+              :duration="30"
+              :active="active === 1"
             >
-              <a
-                class="ad-agent"
-                :href="docsHref"
-                :aria-label="`${agent.name}: ${capNames(agent)}`"
-              >
-                <AgentIcon
-                  class="ad-agent__icon"
-                  :src="asset(agent.icon)"
-                  :scale="agent.scale || 1"
-                  :alt="agent.name"
-                />
-                <span class="ad-agent__name">{{ agent.name }}</span>
-                <span class="ad-agent__caps" aria-hidden="true">
-                  <i v-for="k in caps" :key="k" :class="{ 'is-on': agent[k] }" />
-                </span>
-              </a>
-            </li>
-          </ul>
+              <template #default="{ item: agent, index, clone }">
+                <a
+                  class="ad-agent"
+                  :href="agent.website"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  :tabindex="clone ? -1 : undefined"
+                  :aria-label="`${agent.name}: ${capNames(agent)}`"
+                  :style="{ '--d': `${index * 30}ms` }"
+                >
+                  <AgentIcon
+                    class="ad-agent__icon"
+                    :src="asset(agent.icon)"
+                    :scale="agent.scale || 1"
+                    :alt="agent.name"
+                  />
+                  <span class="ad-agent__name">{{ agent.name }}</span>
+                  <span class="ad-agent__caps" aria-hidden="true">
+                    <i v-for="k in caps" :key="k" :class="{ 'is-on': agent[k] }" />
+                  </span>
+                </a>
+              </template>
+            </LogoLoop>
+          </div>
 
           <div class="ad-legend ad-reveal" :style="{ '--d': '620ms' }">
             <span class="ad-legend__label">{{ content.sections.agents.legend }}</span>
@@ -1126,17 +1138,13 @@ onBeforeUnmount(() => {
 }
 
 .ad-agents {
-  display: grid;
-  grid-template-columns: repeat(7, minmax(0, 1fr));
-  /* 名字在窄栏会折成两行：行高统一，卡片才不会被内容撑成高低不齐 */
-  grid-auto-rows: 1fr;
-  gap: clamp(8px, 1.2vw, 16px);
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-.ad-agents > li {
+  --ad-agent-gap: clamp(8px, 1.2vw, 16px);
   display: flex;
+  flex-direction: column;
+  gap: var(--ad-agent-gap);
+}
+.ad-agents__loop {
+  --logo-loop-gap: var(--ad-agent-gap);
 }
 .ad-agent {
   display: flex;
@@ -1783,9 +1791,6 @@ onBeforeUnmount(() => {
   .ad-landing {
     --ad-gut: clamp(32px, 5vw, 48px);
   }
-  .ad-agents {
-    grid-template-columns: repeat(5, minmax(0, 1fr));
-  }
   .ad-rail {
     right: 4px;
   }
@@ -1886,10 +1891,9 @@ onBeforeUnmount(() => {
     font-size: 12.5px;
     line-height: 1.55;
   }
-  /* 应用网格：一行三个，高度按内容收紧 */
+  /* 应用滚动行：两行各七个，高度按内容收紧 */
   .ad-agents {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-    gap: 6px;
+    --ad-agent-gap: 6px;
   }
   .ad-agent {
     padding: 7px 4px 6px;
@@ -2271,7 +2275,7 @@ onBeforeUnmount(() => {
     height: 68px;
   }
   .ad-agents {
-    gap: 5px;
+    --ad-agent-gap: 5px;
   }
   .ad-agent {
     padding: 5px 3px;
@@ -2350,7 +2354,7 @@ onBeforeUnmount(() => {
     line-height: 1.4;
   }
   .ad-agents {
-    gap: 3px;
+    --ad-agent-gap: 3px;
   }
   .ad-agent {
     padding: 4px 2px;
