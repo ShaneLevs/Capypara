@@ -764,7 +764,10 @@ Cookie 来源（public/preload/services/browser-cookies.js）—— 浏览器清
   Safari  → ~/Library/Cookies/Cookies.binarycookies 或 ~/Library/Containers/com.apple.Safari/.../Cookies.binarycookies
   findCookies 要求 hosts 与 names 都非空：空 hosts 不会退化成遍历全部 Cookie；每个名称只解密命中的第一条。
   查询（sqlite-query.js）：先把库文件 copyFileSync 到临时目录再查（浏览器持锁），
-      node:sqlite 优先（Node ≥22.5），否则回退子进程 node --experimental-sqlite
+      node:sqlite 优先（Node ≥22.5），否则回退子进程 node --experimental-sqlite；
+      子进程探测与 Rust node_runtime.rs 同一套顺序（PATH/常见安装位置 + nvm/fnm/asdf/n/volta，
+      semver 降序），uTools 这类 Electron 34 宿主因此能复用用户已装的 Node 22+；
+      探测不到时 findCookies 返回 supported=false（UI 提示需要 Node 22.5+）而不静默未找到
   expires_utc 是 WebKit 时间（~1.34e16，超 JS 安全整数）→ SQL 里必须 CAST(expires_utc AS TEXT)
 
   两个「别把界面卡死」的硬约束（都实测踩过）：

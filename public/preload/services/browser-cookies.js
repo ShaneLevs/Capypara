@@ -463,6 +463,9 @@ const readChromium = (source, wanted) => {
         `SELECT host_key, name, encrypted_value, path, CAST(expires_utc AS TEXT) AS expires_utc FROM cookies WHERE name IN (${nameList})`
       )
     } catch (e) {
+      // 宿主缺 SQLite 通路（uTools 的 Electron 无 node:sqlite 且找不到 Node ≥22.5）：
+      // 直接往上抛，让 findCookies 会知「环境不支持」而不是每个库都报一遍
+      if (e && e.code === 'no_sqlite') throw e
       console.warn(`[subscriptions] 读取 ${source.name} Cookie 库失败:`, e.message)
       continue
     }
@@ -545,6 +548,7 @@ const readFirefox = (wanted, roots) => {
     try {
       rows = queryCopy(db, `SELECT host, name, value FROM moz_cookies WHERE name IN (${nameList})`)
     } catch (e) {
+      if (e && e.code === 'no_sqlite') throw e
       console.warn('[subscriptions] 读取 Firefox Cookie 库失败:', e.message)
       continue
     }
@@ -739,7 +743,10 @@ const DEFAULT_READERS = {
  */
 const findCookies = ({ hosts = [], names = [], customDirs = [], preferredBrowser = '', readers } = {}) => {
   const read = readers ? { ...DEFAULT_READERS, ...readers } : DEFAULT_READERS
-  const supported = sqliteAvailable() || (IS_MAC && names.length > 0)
+  // 不能因 macOS 就认为可读：Chromium/Firefox 的 Cookie 库都是 SQLite，
+  // 宿主没有 SQLite 通路（uTools Electron 34/Node 20 且找不到 Node ≥22.5）时
+  // 只能靠 Safari 侥幸命中，否则必须让 UI 提示「环境不支持」而不是静默「没找到」。
+  const supported = sqliteAvailable()
   const cookies = []
   let appBound = false
   const scanned = []

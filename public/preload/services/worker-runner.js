@@ -31,9 +31,22 @@ const createChildProcessRunner = (workerPath, label = 'worker') => {
   const child = fork(workerPath, [], {
     execPath: process.execPath,
     env: { ...process.env, ELECTRON_RUN_AS_NODE: '1' },
-    stdio: ['ignore', 'ignore', 'ignore', 'ipc'],
+    // stderr 接到父进程转成日志：worker 里的 console.warn（读库失败 / 无可用 node）
+    // 以前直接丢进 ignore，uTools 里出问题完全看不到原因
+    stdio: ['ignore', 'ignore', 'pipe', 'ipc'],
     windowsHide: true,
   })
+  if (child.stderr) {
+    let pending = ''
+    child.stderr.on('data', (chunk) => {
+      pending += chunk.toString()
+      const lines = pending.split(/\r?\n/)
+      pending = lines.pop() || ''
+      for (const line of lines) {
+        if (line.trim()) console.warn(`[${label}] ${line}`)
+      }
+    })
+  }
   const runner = new EventEmitter()
   runner.__kind = 'child'
   runner.__dead = false

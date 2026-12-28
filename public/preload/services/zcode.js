@@ -662,41 +662,15 @@ const readZcodeUsageNative = (dbPath, DatabaseSync) => {
 // /usr/bin:/bin:/usr/sbin:/sbin，不含 /usr/local/bin 与 /opt/homebrew/bin ——
 // execFileSync('node') 会 ENOENT（且 preload 的 console.warn 渲染层看不到，静默变空统计）。
 // 逐个探测常见安装位置（macOS + Windows），命中且版本达标即缓存。
-const CHILD_NODE_CANDIDATES = [
-  'node', // PATH 里有（开发终端启动 uTools 的场景；Windows GUI 进程通常能拿到完整 PATH）
-  '/usr/local/bin/node', // macOS 官方 pkg 安装 / Intel Homebrew
-  '/opt/homebrew/bin/node', // Apple Silicon Homebrew
-  '/usr/local/opt/node/bin/node', // Intel Homebrew 别名
-  'C:\\Program Files\\nodejs\\node.exe', // Windows 官方安装包（nvm-windows 符号链接默认也指向这里）
-]
-
-// node:sqlite 需 >= 22.5：低版本即使探测到，--experimental-sqlite 也会 bad option，直接当未找到
-const nodeSupportsSqlite = (version) => {
-  const m = /^v(\d+)\.(\d+)\./.exec(String(version).trim())
-  if (!m) return false
-  const major = Number(m[1])
-  const minor = Number(m[2])
-  return major > 22 || (major === 22 && minor >= 5)
-}
+// node:sqlite 需 >= 22.5：低版本即使探测到，--experimental-sqlite 也会 bad option，直接当未找到。
+// 候选路径探测（含 nvm/fnm/volta/asdf 版本管理器）与订阅读 Cookie 库共用一套。
+const { findChildNode: findSqliteChildNode } = require('./sqlite-query')
 
 let childNodeBin
 const findChildNode = () => {
   if (childNodeBin !== undefined) return childNodeBin
-  const { execFileSync } = require('node:child_process')
-  for (const bin of CHILD_NODE_CANDIDATES) {
-    try {
-      const v = execFileSync(bin, ['--version'], { encoding: 'utf-8', timeout: 5_000 }).trim()
-      if (nodeSupportsSqlite(v)) {
-        childNodeBin = bin
-        console.log(`[zcode] 子进程回退使用 node: ${bin} (${v})`)
-        return childNodeBin
-      }
-      console.warn(`[zcode] 跳过 ${bin}: ${v} 无 node:sqlite（需 >= 22.5）`)
-    } catch {
-      /* 试下一个 */
-    }
-  }
-  childNodeBin = null
+  childNodeBin = findSqliteChildNode()
+  if (childNodeBin) console.log(`[zcode] 子进程回退使用 node: ${childNodeBin}`)
   return childNodeBin
 }
 
