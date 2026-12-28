@@ -28,7 +28,7 @@ const { readCommonProviders } = require("./common");
 const codexCatalog = require("./codex");
 const { getSource } = require("./autoroute-convert/source");
 const { getTarget } = require("./autoroute-convert/target");
-const { pipeStream, collectBody } = require("./autoroute-convert/stream");
+const { pipeStream, collectBody, composeSseRewriters, createUsageChunkStripper } = require("./autoroute-convert/stream");
 const { rewriteJsonModel, createSseModelRewriter } = require("./autoroute-convert/model-alias");
 const { needsCustomToolAdaptation, downgradeCustomToolsRequest, rewriteResponsesJson, createResponsesToolSseRewriter } = require("./autoroute-convert/responses-tools");
 const { buildUpstreamUrl, buildUpstreamHeaders, errorBody, extractUpstreamErrorMessage, scanUsageFromText, retryAfterMs, isRetryableStatus, refusedOptionalFields, refusedBetaHeader } = require("./autoroute-convert/canonical");
@@ -1326,7 +1326,21 @@ const handleRequest = async (req, res) => {
         // 同协议直通：仅重写 model，原样转发（保留图片、cache_control 等全部字段）；
         // 若上游拒收 Codex 的 custom tool，sendUpstream 会降级重试并返回 customTools，
         // 这时响应方向需要把 function_call 翻译回 custom_tool_call。
-        const up = await sendUpstream({ url, headers, body: { ...body, model: model.id }, provider, guard });
+        // OpenAI Chat 流式默认不下发 usage（wylon / DeepSeek 等只在 stream_options.include_usage
+        // 为 true 时才在末帧给），直通不补这个字段的话网关旁路扫不到任何 usage → 日志没有
+        // 消耗量、统计记 0。客户端自己没要时由网关注入，并在转发时把多出来的 usage-only chunk
+        // 滤掉（见下方 stripUsageChunk），客户端收到的帧序列不变。上游拒收该字段时
+        // sendUpstream 会自动去掉并记忆（降级后无 usage，统计记 0 但不报错）。
+        let upstreamBody = { ...body, model: model.id };
+        let stripUsageChunk = false;
+        if (wantsStream && sourceProtocol === "chat") {
+          const so = body.stream_options && typeof body.stream_options === "object" ? body.stream_options : {};
+          if (so.include_usage !== true) {
+            upstreamBody = { ...body, model: model.id, stream_options: { ...so, include_usage: true } };
+            stripUsageChunk = true;
+          }
+        }
+        const up = await sendUpstream({ url, headers, body: upstreamBody, provider, guard });
         if (!up.ok) {
           return {
             done: false,
@@ -1365,11 +1379,14 @@ const handleRequest = async (req, res) => {
           let clientGone = false;
           // 映射模式：按行改写 SSE 里的 model（其余字节原样），改写器内部缓冲半行；
           // 降级 custom tool 时还需要翻译 function_call → custom_tool_call，由专用改写器同时处理两项。
-          const sse = customTools
-            ? createResponsesToolSseRewriter({ customToolNames: customTools, displayModel })
-            : displayModel
-              ? createSseModelRewriter(displayModel)
-              : null;
+          const sse = composeSseRewriters(
+            customTools
+              ? createResponsesToolSseRewriter({ customToolNames: customTools, displayModel })
+              : displayModel
+                ? createSseModelRewriter(displayModel)
+                : null,
+            stripUsageChunk ? createUsageChunkStripper() : null,
+          );
           // 上游分片可能切在多字节字符中间：直接 chunk.toString() 会把中文 / emoji 变成 U+FFFD。
           // 以前这里只是旁路扫描（错一个字符不影响转发），现在改写路径要自己写出去，必须用
           // StringDecoder 把不完整的字节留到下一片拼回去。

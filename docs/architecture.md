@@ -264,6 +264,14 @@ Claude:
         Responses 入站：input_tokens = 含缓存总量，明细放 input_tokens_details.*（同 Chat）
         任何一处丢掉输入或缓存字段，客户端 SDK 回写整条 usage 时会把 token / 缓存抹成 0
       同协议直通：流式扫原始 SSE、非流式扫整段 JSON（scanUsageFromText 取各字段最大值，语义归一与 normalizeUsage 一致）
+        OpenAI Chat 同协议直通流式：上游（wylon / DeepSeek 等）只在请求带 stream_options.include_usage 时
+          才在末帧下发 usage → 客户端没要时由网关注入该字段（已有 stream_options 则合并），并用
+          stream.js 的 createUsageChunkStripper 把多出来的 choices:[] + usage 帧滤掉（与 model 改写 /
+          custom tool 改写器用 composeSseRewriters 串起来），客户端收到的帧不变；客户端自己要求
+          include_usage 时不注入也不滤（usage 帧照常透传）；上游拒收该字段时由 sendUpstream 去掉并记住，
+          那次请求无 usage（统计记 0 但不报错）。Anthropic / Responses 协议流式本来就带 usage，无需注入
+        DeepSeek 原生缓存字段 prompt_cache_hit_tokens / prompt_cache_miss_tokens 与 OpenAI 同族（
+          已含在 prompt_tokens 里），normalizeUsage / USAGE_SCAN_KEYS 已覆盖（缓存命中率不丢）
       跨协议转换：取 canonical end 事件的 usage；recordStats 统一按「未缓存输入 + 缓存读 + 缓存写」折成 promptTokens，
         不再按 entry.target 分支（转换路径拿到的已是归一值，再按协议加一次缓存会重复计数）
       Anthropic 出站流式：message_start 的 usage 通常全 0，input_tokens 与缓存字段要到 message_delta 才有，两边都要取（非 0 才覆盖）
@@ -276,7 +284,7 @@ Claude:
       错误体：按状态码归一为协议原生 type（429 rate_limit_error / 5xx·529 overloaded·api_error），上游 Retry-After 透传
     上游容错（sendUpstream）：429/5xx/网络抖动按 Retry-After（≤15s）或指数退避重试 2 次；400/422 点名可选字段（stream_options / reasoning_effort / response_format / thinking …）或拒收 anthropic-beta 头时去掉该字段（或头）立即重试，并按供应商记住不再发；请求含 Responses custom tool（Codex freeform apply_patch）而上游 400/422 时，经 autoroute-convert/responses-tools.js 把 custom tool 降级为带 input 字符串字段的 function 工具并重试（历史里的 custom_tool_call / custom_tool_call_output 同步改成 function_call / function_call_output），降级成功后按供应商在进程内记住、网关重启清空；降级路径的响应（非流式 JSON 与流式 SSE）把 function_call 的 arguments JSON 翻译回 custom_tool_call 的 input 自由文本（参数分片先缓存，done 时发 custom_tool_call_input.delta / .done 并重排 sequence_number），同时完成映射模式的 model 改写；原生支持 custom tool 的上游仍原样透传
     连接生命周期（长时间常驻必须）：每个入站请求一个上游守卫，客户端一旦断开（含只发出请求、还没收到响应头的阶段）立刻 destroy 它名下所有在途上游并记 499；等响应头超过 10 分钟视为上游卡死，销毁请求回 504（不重试，只覆盖响应头之前，不影响已开始的流式响应；注意流式的响应头 = 首字节 TTFT，非流式要等整段生成完才发头，两者共用同一阈值）；所有在途上游登记在 pendingUpstreams，停网关时一并销毁（server.closeAllConnections 管不到出站 socket）
-    客户端请求头透传：原始客户端头全量透传（逐跳/传输头、host/content-length、content-type/accept-encoding 与入站网关鉴权 authorization·x-api-key 除外，鉴权换成供应商凭据）；anthropic-beta（滤 oauth-*）/ anthropic-version 只发给 Anthropic 上游，openai-beta 只发给 OpenAI 系上游；UA 默认透传（供应商 passUserAgent=false 可关）；provider.headers / 模型 extraHeaders 是增量补充——客户端已带的同名头保持原值，只补客户端没带的头（鉴权头被剔除后可被自定义值替换；模型级优先于供应商级）。同协议请求体整份透传（只重写路由后的 model），额外请求体字段不丢
+    客户端请求头透传：原始客户端头全量透传（逐跳/传输头、host/content-length、content-type/accept-encoding 与入站网关鉴权 authorization·x-api-key 除外，鉴权换成供应商凭据）；anthropic-beta（滤 oauth-*）/ anthropic-version 只发给 Anthropic 上游，openai-beta 只发给 OpenAI 系上游；UA 默认透传（供应商 passUserAgent=false 可关）；provider.headers / 模型 extraHeaders 是增量补充——客户端已带的同名头保持原值，只补客户端没带的头（鉴权头被剔除后可被自定义值替换；模型级优先于供应商级）。同协议请求体整份透传（只重写路由后的 model，及 chat 流式补 stream_options.include_usage，见 usage 采集），额外请求体字段不丢
     会话亲和头（Command Code Provider API 12/23 起要求每段对话带 session ID）：客户端带的 CommandCode-Session-Id / X-Claude-Code-Session-Id / session-id / session_id / x-session-affinity / x-deepseek-harness-session-id / agent-session-id / x-session-id 全部透传，并压掉 provider.headers 里的固定 session 头（客户端优先）；客户端没带且供应商没配时，对 Command Code 端点（commandcode.ai 或 /provider/v1 路径）按对话前缀（system/instructions + 首条 user 消息）生成确定性 UUID 兜底，同一对话跨轮次与网关重启保持同一个 ID。连接测试同样补该兜底头
     配置存本地数据库（autoroute_config_<nativeId>_<desktop|utools>）：桌面版与 uTools 版同机运行时端口/开关/key 各自独立，旧机器档 autoroute_config_<nativeId> 与更早的共用档只作首次读取的迁移种子。插件装载 / 进入时幂等自启动；uTools 版随 uTools 退出停止，桌面版窗口隐藏时仍由 sidecar 持续提供服务
     启动容错：bind 遇到 EADDRINUSE 时按 0.3/0.6/1.2/1.8/2.4/3s 退避重试（约 9s），覆盖更新 / 重装后旧 sidecar 尚未退出的窗口；真正被其他程序长期占用才报「端口已占用」

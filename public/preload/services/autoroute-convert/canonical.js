@@ -21,6 +21,9 @@
 // canonical 响应：
 //   { id, model, text, reasoning: [...], toolCalls: [{ id, name, arguments }], stopReason, usage }
 // usage：{ inputTokens, outputTokens, cacheReadTokens, cacheWriteTokens }（normalizeUsage 归一名协议字段）
+// 缓存字段三族口径：Anthropic（cache_read/cache_creation_input_tokens 单列，input 不含缓存）、
+// OpenAI 系（*_details.cached_tokens，input 已含缓存）、DeepSeek 原生（prompt_cache_hit_tokens，
+// 已含在 prompt_tokens 里，与 OpenAI 同族）——normalizeUsage 与 scanUsageFromText 都认这三种。
 // **inputTokens 统一是「未缓存输入」**，缓存永远单列在 cacheReadTokens / cacheWriteTokens；
 // 含缓存输入 / 总量用 totalInputTokens() / totalTokens() 取。三方向必须完整：
 // 上游→canonical（target.readStream/parseResponse）、canonical→入站响应（source.formatResponse /
@@ -546,7 +549,9 @@ const normalizeUsage = (u = {}) => {
   const detailsCached =
     Number(
       (u.prompt_tokens_details && u.prompt_tokens_details.cached_tokens) ||
-        (u.input_tokens_details && u.input_tokens_details.cached_tokens),
+        (u.input_tokens_details && u.input_tokens_details.cached_tokens) ||
+        // DeepSeek 原生字段：prompt_cache_hit_tokens 已含在 prompt_tokens 里（同 OpenAI 口径）
+        u.prompt_cache_hit_tokens,
     ) || 0;
   const explicitRead = Number(u.cacheReadTokens || u.cache_read_input_tokens) || 0;
   const cacheReadTokens = explicitRead || detailsCached;
@@ -573,7 +578,8 @@ const USAGE_SCAN_KEYS = {
   inputTokens: ["input_tokens", "prompt_tokens"],
   outputTokens: ["output_tokens", "completion_tokens"],
   explicitRead: ["cache_read_input_tokens"],
-  detailsCached: ["cached_tokens"],
+  // prompt_cache_hit_tokens：DeepSeek 原生口径，已含在 prompt_tokens 里（与 cached_tokens 同类）
+  detailsCached: ["cached_tokens", "prompt_cache_hit_tokens"],
   cacheWriteTokens: ["cache_creation_input_tokens"],
 };
 const scanUsageFromText = (text) => {

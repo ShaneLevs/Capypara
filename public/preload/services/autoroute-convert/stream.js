@@ -91,4 +91,71 @@ const pipeStream = async ({ upstreamRes, target, source, res, onClientGone, onOu
   return endUsage;
 };
 
-module.exports = { pipeStream, collectBody, sseHeaders };
+// SSE 分片改写器组合：按顺序把分片喂给多个改写器（前一个的输出进下一个）。
+// 过滤掉空项；只有一项时直接返回它本身（保持 null 语义：没有改写器就原样 pipe）。
+const composeSseRewriters = (...rewriters) => {
+  const list = rewriters.filter(Boolean);
+  if (list.length === 0) return null;
+  if (list.length === 1) return list[0];
+  return {
+    push(chunk) {
+      let out = chunk;
+      for (const rw of list) {
+        if (!out) return "";
+        out = rw.push(out);
+      }
+      return out;
+    },
+    flush() {
+      // 前一个改写器的残行要依次流过后面的改写器，再 flush 后面的残行，顺序才能保持
+      let out = "";
+      for (let i = 0; i < list.length; i++) {
+        let piece = list[i].flush();
+        for (let j = i + 1; j < list.length && piece; j++) piece = list[j].push(piece);
+        out += piece;
+      }
+      return out;
+    },
+  };
+};
+
+// 丢弃「仅统计用」的 usage-only chunk（choices 为空数组且带 usage）：
+// OpenAI Chat 上游要请求带 stream_options.include_usage 才在下发 usage，网关为了统计会替客户端
+// 补这个字段，但客户端（大多没开 include_usage）不应因此收到多出来的空 choices 帧 → 这里滤掉。
+// 丢掉的 data: 行留下一个空事件分隔（SSE 规范下没有 data 行的事件不会派发，客户端一律忽略）。
+const createUsageChunkStripper = () => {
+  let pending = "";
+  const stripLine = (line) => {
+    const hasCr = line.endsWith("\r");
+    const body = hasCr ? line.slice(0, -1) : line;
+    if (!body.startsWith("data:")) return line;
+    const payload = body.slice(5).trim();
+    if (!payload || payload[0] !== "{") return line;
+    let obj;
+    try {
+      obj = JSON.parse(payload);
+    } catch (e) {
+      return line; // 跨 data 行拼的 JSON / 非法帧：不冒险改，原样转发
+    }
+    if (Array.isArray(obj.choices) && obj.choices.length === 0 && obj.usage) return "";
+    return line;
+  };
+  return {
+    push(chunk) {
+      if (typeof chunk !== "string" || !chunk) return "";
+      pending += chunk;
+      const lastBreak = pending.lastIndexOf("\n");
+      if (lastBreak < 0) return "";
+      const head = pending.slice(0, lastBreak);
+      pending = pending.slice(lastBreak + 1);
+      return head.split("\n").map(stripLine).join("\n") + "\n";
+    },
+    flush() {
+      const rest = pending ? stripLine(pending) : "";
+      pending = "";
+      return rest;
+    },
+  };
+};
+
+module.exports = { pipeStream, collectBody, sseHeaders, composeSseRewriters, createUsageChunkStripper };
