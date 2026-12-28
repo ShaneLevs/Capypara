@@ -754,11 +754,12 @@ fn build_main_window(
     let dark = system_is_dark();
     let builder = WebviewWindowBuilder::new(app, MAIN_WINDOW, WebviewUrl::App("index.html".into()))
         .title("Capypara")
-        // 默认尺寸 = 左侧 agent 切换栏刚好出现的宽度：前端 src/Switch/index.vue 的
+        // 默认尺寸 = 左侧 agent 切换栏展开（图标 + 名称）的宽度：前端 src/Switch/index.vue 的
         // updateAgentRail 要求 (innerWidth - 800) / 2 >= 100，即 1000（800 内容 + 两侧各 100）；
-        // 再宽就只是两侧留白变大，故 1000 是能“看见侧栏”的最小窗口。高度取宽度的 80%。
+        // 更窄时侧栏收起为仅图标。高度取宽度的 80%。
+        // 最小宽度与 uTools 插件默认窗口（800×600）同步，保证两端窄布局一致。
         .inner_size(1000.0, 800.0)
-        .min_inner_size(900.0, 600.0)
+        .min_inner_size(800.0, 600.0)
         .center()
         // 透明窗口：页面底色交给原生毛玻璃（vibrancy）与应用自己的深色底，
         // 不再用不透明 background_color —— 否则玻璃与 WebGL 背景特效都会被盖住。

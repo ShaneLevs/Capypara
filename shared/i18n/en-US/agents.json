@@ -3,7 +3,7 @@
     "common": "Common",
     "visibility": {
       "title": "Agent visibility",
-      "desc": "Choose which agents appear in the switcher. Drag to reorder. Hidden agents are removed from the side rail, dropdown, and usage groups, and their uTools commands are unregistered.",
+      "desc": "Choose which agents appear in the switcher. Drag to reorder. Hidden agents are removed from the side rail and usage groups, and their uTools commands are unregistered.",
       "current": "Current",
       "installed": "Installed",
       "notInstalled": "Not installed",

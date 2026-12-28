@@ -1,8 +1,8 @@
 <script setup>
 import { ref, computed, onMounted, onUnmounted, nextTick, watch } from "vue";
 import { useI18n } from "vue-i18n";
-import { Button, Dropdown, Dialog, RadioGroup, RadioButton } from "tdesign-vue-next";
-import { ChevronDownIcon, SettingIcon } from "tdesign-icons-vue-next";
+import { Button, Dialog, RadioGroup, RadioButton } from "tdesign-vue-next";
+import { SettingIcon } from "tdesign-icons-vue-next";
 import ConfigView from "./claude/ConfigView.vue";
 import UsageView from "./claude/UsageView.vue";
 import McpView from "./claude/McpView.vue";
@@ -73,7 +73,7 @@ const props = defineProps({
 
 const { t } = useI18n();
 const { activeApp, setActiveApp } = useAppContext();
-const { AGENT_META, appDropdownOptions, toggleAgentVisibility, visibleAgents } = useAgentVisibility();
+const { AGENT_META, toggleAgentVisibility, visibleAgents } = useAgentVisibility();
 
 // 自动网关开启状态（每次进入插件从 DB 重读，之后由 AutoRouteView 开关同步）
 const { refreshAutoRouteEnabled } = useAutoRouteStatus();
@@ -93,13 +93,14 @@ const { hasUpdate, check: checkForUpdate } = useAppUpdate();
 // 各页签内容在固定高度内自适应（超出则内容区滚动）。
 const showSettings = ref(false);
 
-// 左侧 agent 快速切换栏：窗口 ≥ 1000px（= 800 + 2×100）时显示；此时侧栏+内容总占位
-// 964px（152+12+800），整体居中后两侧各剩 18px。显示时隐藏头部下拉（菜单变成侧栏）。
+// 左侧 agent 快速切换栏：窗口 ≥ 1000px（= 800 + 2×100）时展开显示图标 + 名称，
+// 此时侧栏+内容总占位 964px（152+12+800），整体居中后两侧各剩 18px；
+// 更窄时同一份侧栏收起为仅图标（48px），仍然占据左侧栏位并可点击切换。
 // 800 须与 .container 的 --content-max 同步。
 const AGENT_RAIL_MIN_GAP = 100;
-const showAgentRail = ref(false);
+const railExpanded = ref(false);
 const updateAgentRail = () => {
-  showAgentRail.value = (window.innerWidth - 800) / 2 >= AGENT_RAIL_MIN_GAP;
+  railExpanded.value = (window.innerWidth - 800) / 2 >= AGENT_RAIL_MIN_GAP;
 };
 
 // 图标位于 public/ 目录：必须用 BASE_URL 前缀拼接（base: './' 打包后为相对路径）
@@ -166,10 +167,24 @@ const mountVisitedTabsAfterPaint = () => {
   }
 };
 
+// 切换应用/页签时给内容区重放一次淡入上滑动效；用 A/B 两个等价的动画类交替，
+// 连续快速切换也能立即重启动画。只换 class，不重建视图（保留已挂载缓存）。
+const viewAnimClass = ref("");
+let viewAnimTimer = 0;
+const replayViewAnimation = () => {
+  if (viewAnimTimer) clearTimeout(viewAnimTimer);
+  viewAnimClass.value = viewAnimClass.value === "a" ? "b" : "a";
+  viewAnimTimer = setTimeout(() => {
+    viewAnimClass.value = "";
+    viewAnimTimer = 0;
+  }, 220);
+};
+
 // 标签页/应用切换时自动标记已访问，保持组件不销毁
 watch([activeTab, activeApp], () => {
   markTabVisited(activeApp.value, activeTab.value);
   mountVisitedTabsAfterPaint();
+  replayViewAnimation();
 });
 
 const appLabel = computed(
@@ -183,7 +198,6 @@ const pageTitleSuffix = computed(() => {
   const tab = (APP_TABS[activeApp.value] || []).find((item) => item.key === activeTab.value);
   return tab?.titleKey ? t(tab.titleKey) : t("nav.title.configSwitch");
 });
-
 const pageTitle = computed(() => `${appLabel.value} ${pageTitleSuffix.value}`);
 
 const switchApp = (app) => {
@@ -205,11 +219,6 @@ watch(
   },
   { deep: true }
 );
-
-const handleAppSelect = (data) => {
-  const app = typeof data === "object" ? data.value : data;
-  switchApp(app);
-};
 
 onMounted(() => {
   refreshAutoRouteEnabled();
@@ -264,6 +273,7 @@ onMounted(() => {
 onUnmounted(() => {
   if (mountFrame) cancelAnimationFrame(mountFrame);
   if (mountTimer) clearTimeout(mountTimer);
+  if (viewAnimTimer) clearTimeout(viewAnimTimer);
   window.removeEventListener("resize", updateAgentRail);
   window.removeEventListener("capypara-main-shown", checkForUpdate);
 });
@@ -276,10 +286,8 @@ onUnmounted(() => {
        页面根与内容容器都标上无值区域，顶部留白 / 卡片间隙仍可拖窗口，
        内容区元素（含滚动到顶部的按钮、输入框）照常收到点击。uTools 不认这个属性，无副作用。 -->
   <div class="page" :data-tauri-drag-region="ownsWindowDrag ? '' : null">
-    <!-- 侧栏与内容同级组成 flex 行整体居中；进出场动画见样式 .rail-* -->
-    <Transition name="rail">
-      <AgentSideRail v-if="showAgentRail" @select="switchApp" />
-    </Transition>
+    <!-- 侧栏与内容同级组成 flex 行整体居中；窄窗口时收起为仅图标 -->
+    <AgentSideRail :collapsed="!railExpanded" @select="switchApp" />
     <div class="container" :data-tauri-drag-region="ownsWindowDrag ? '' : null">
       <!-- 顶部标题行整棵子树可拖：内部按钮是 clickable 元素会自动阻断，
            TDesign 下拉触发器额外标 false。 -->
@@ -297,22 +305,7 @@ onUnmounted(() => {
             :size="32"
             :alt="AGENT_META[activeApp].name"
           />
-          <!-- 可点击元素内部禁掉拖拽区域，否则点击会被拖动吞掉。
-               另外注释不能放进 Dropdown 的默认插槽：TDesign 取插槽第一个节点当触发器，
-               开发模式保留注释时触发器会变成注释节点，名称整块丢失。 -->
-          <Transition name="app-select">
-            <Dropdown
-              v-show="!showAgentRail"
-              :options="appDropdownOptions"
-              :min-column-width="160"
-              @click="handleAppSelect"
-            >
-              <span class="app-selector" data-tauri-drag-region="false">
-                {{ appLabel }} <ChevronDownIcon size="16px" />
-              </span>
-            </Dropdown>
-          </Transition>
-          <span class="page-title">{{ pageTitleSuffix }}</span>
+          <span class="page-title">{{ pageTitle }}</span>
           <span class="settings-btn-wrap">
             <Button
               shape="circle"
@@ -331,6 +324,8 @@ onUnmounted(() => {
         </div>
       </div>
 
+      <!-- 视图内容区：切换时重放淡入动效（不销毁已挂载的视图） -->
+      <div class="view-body" :class="viewAnimClass ? `view-body--switching-${viewAnimClass}` : ''">
       <!-- 通用配置 views -->
       <template v-if="isAppReady('common')">
         <CommonConfigView v-if="activeApp === 'common' && activeTab === 'config'" />
@@ -544,6 +539,8 @@ onUnmounted(() => {
         />
       </template>
 
+      </div>
+
       <Dialog
         v-model:visible="showSettings"
         :header="t('settings.title')"
@@ -580,9 +577,7 @@ onUnmounted(() => {
 
 <style scoped>
 .page {
-  /* 侧栏出现时与内容组成 flex 行整体居中：侧栏挂载/卸载由 .rail-* 的 margin 过渡驱动，
-     flex 每帧重排自然带动内容让位/复位，无需另行计算位移 */
-  --rail-total: 164px; /* 侧栏宽 152 + 与内容间距 12（gap），rail 动画整块抵消用 */
+  /* 侧栏与内容组成 flex 行整体居中 */
   display: flex;
   justify-content: center;
   align-items: flex-start;
@@ -594,6 +589,7 @@ onUnmounted(() => {
      水平居中由 .page 的 flex 承担；--content-max 与 updateAgentRail 里的 800 同步（显示阈值口径） */
   --content-max: 800px;
   width: 100%;
+  min-width: 0;
   max-width: var(--content-max);
   /* 顶部内边距里含桌面版 overlay 标题栏高度（uTools 版为 0），见 main.css 的 --cc-desktop-titlebar */
   padding: calc(10px + var(--cc-desktop-titlebar, 0px)) 20px 10px;
@@ -636,24 +632,6 @@ onUnmounted(() => {
   font-weight: 500;
   color: var(--td-text-color-primary);
   padding: 0 8px;
-}
-
-.app-selector {
-  display: inline-flex;
-  align-items: center;
-  gap: 2px;
-  cursor: pointer;
-  font-size: 16px;
-  font-weight: 600;
-  color: var(--td-text-color-primary);
-  padding: 4px 8px;
-  border-radius: var(--td-radius-default);
-  transition: background-color 0.2s;
-  user-select: none;
-  /* 不设固定 min-width，宽度跟随选中文本自适应（omp 短文本时不留大空隙） */
-}
-.app-selector:hover {
-  background-color: var(--td-bg-color-container-hover);
 }
 
 .settings-btn-wrap {
@@ -710,54 +688,40 @@ onUnmounted(() => {
   padding-right: 4px;
 }
 
-/* 侧栏进出场：margin-left 从 -(侧栏+间距) 过渡到 0，flex 每帧重排带动内容平滑让位/复位，
-   叠加淡入淡出与小位移，消除挂载/卸载瞬间的布局跳变 */
-.rail-enter-active,
-.rail-leave-active {
-  transition: opacity 0.22s ease, transform 0.22s ease, margin-left 0.22s ease;
+
+
+/* 视图切换淡入上移：通过 A/B 两个动画类交替重放，视图本身保持挂载不丢状态 */
+.view-body--switching-a,
+.view-body--switching-b {
+  animation: view-switch-in 0.22s ease;
 }
-.rail-enter-from,
-.rail-leave-to {
-  opacity: 0;
-  transform: translateX(-8px);
-  margin-left: calc(-1 * var(--rail-total));
+@keyframes view-switch-in {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
 }
 
-/* 侧栏出现时头部下拉淡出（菜单变成侧栏），窗口变窄时淡回 */
-.app-select-enter-active,
-.app-select-leave-active {
-  transition: opacity 0.18s ease;
-}
-.app-select-enter-from,
-.app-select-leave-to {
-  opacity: 0;
+/* 窄窗口（< 1000，含 uTools 默认 800×600 与桌面版最小宽度）：
+   原来总宽 48+12+800 在 800 宽下没有余量，侧栏会贴死左边缘、内容右侧却留 20px 内边距。
+   这里给页面两侧统一 12px 外边距，并把容器左内边距并入与侧栏的间距、右内边距改为 0：
+   左侧栏外沿与右侧内容外沿各有 12px 留白，内容宽度不缩反增；侧栏与内容间距收紧到 16px。
+   1000px 与 updateAgentRail 的展开阈值一致。 */
+@media (max-width: 999px) {
+  .page {
+    padding-left: 12px;
+    padding-right: 12px;
+    gap: 8px;
+    box-sizing: border-box;
+  }
+  .container {
+    padding-left: 8px;
+    padding-right: 0;
+  }
 }
 </style>
 
-<!-- 全局样式：Dropdown 弹窗（teleport 到 body，scoped 无法覆盖） -->
-<style>
-/* 切换器下拉：图标 + 名称 */
-.app-dropdown-option {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-}
-:root[theme-mode="dark"] .t-dropdown {
-  background-color: var(--td-bg-color-container);
-  border-color: var(--td-component-border);
-}
-:root[theme-mode="dark"] .t-dropdown__item {
-  color: var(--td-text-color-primary);
-}
-:root[theme-mode="dark"] .t-dropdown__item:hover {
-  background-color: var(--td-bg-color-container-hover);
-}
-:root[theme-mode="dark"]
-  .t-dropdown__item--theme-default.t-dropdown__item--active {
-  color: var(--td-brand-color);
-  background-color: var(--td-brand-color-light);
-}
-:root[theme-mode="dark"] .t-popup__content {
-  background: var(--td-bg-color-container);
-}
-</style>

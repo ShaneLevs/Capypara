@@ -10,6 +10,10 @@ import { installAppearance } from './composables/useAppearance'
 import { installUnitFormat } from './composables/useUnitFormat'
 import { loadModelCatalog } from './utils/modelCatalogState'
 
+// 禁用整个应用的默认右键菜单：桌面版 WKWebView 与 uTools 宿主会弹出
+// 「Reload / Inspect Element」等调试项，应用内不需要。捕获阶段拦下所有元素。
+window.addEventListener('contextmenu', (e) => e.preventDefault(), true)
+
 // 首帧前解析语言、外观与统计单位，避免界面闪变
 installLocale()
 installAppearance()

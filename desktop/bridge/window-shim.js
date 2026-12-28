@@ -122,6 +122,15 @@
     }
   }
 
+  // 禁用 WebView 默认右键菜单（Reload / Inspect Element），应用内不需要。
+  window.addEventListener(
+    "contextmenu",
+    (e) => {
+      e.preventDefault();
+    },
+    true
+  );
+
   // ==================== 桌面版外观标记 ====================
   // src/main.css 把 html/body 设成 transparent，是为了让 uTools 8 的原生亚克力材质透上来；
   // 桌面版现在同样走透明路线：窗口 transparent + NSVisualEffectView 原生毛玻璃（见 src-tauri/src/main.rs）。

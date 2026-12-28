@@ -9,7 +9,7 @@
 // 本测试静态断言这条约束，避免把 fixed 浮层加回来：
 //   1. index.vue 不再有固定定位的拖动条（.window-drag-strip / fixed 拖动层）
 //   2. 拖动属性只挂在页面根、内容容器（无值）与 .header（deep）
-//   3. 可点击的 TDesign 下拉触发器显式标 false
+//   3. 顶部不再有可点击的切换下拉（名字为纯文本），仅保留页面/内容/标题行三处拖动区
 //   4. Windows 保留原生标题栏，拖动区由 ownsWindowDrag 门控
 const fs = require('node:fs')
 const path = require('node:path')
@@ -40,9 +40,10 @@ ok(/<div class="container" :data-tauri-drag-region="ownsWindowDrag \? '' : null"
 ok(/<div class="header" data-tauri-drag-region="deep">/.test(src), '标题行用 deep（内部 clickable 元素自动阻断），各平台行为不变')
 
 console.log('\n3. 可点击元素不吞点击')
-ok(/<span class="app-selector" data-tauri-drag-region="false">/.test(src), '应用下拉触发器标了 false')
+ok(!/class="app-selector"/.test(src), '顶部不再有可点击的应用下拉触发器')
+ok(!/Dropdown/.test(src.slice(0, src.indexOf('<template>'))), '不再引入 Dropdown 组件')
 const dragCount = (src.match(/[: ]data-tauri-drag-region=/g) || []).length
-ok(dragCount === 4, `拖动属性只有 4 处（页面根 / 容器 / 标题行 / 下拉触发器），实际 ${dragCount}`)
+ok(dragCount === 3, `拖动属性只有 3 处（页面根 / 容器 / 标题行），实际 ${dragCount}`)
 
 console.log('\n4. Windows 保持原有行为')
 ok(/const ownsWindowDrag\s*=/.test(src), '存在 ownsWindowDrag 判定（只影响新增的页面/容器拖动区）')

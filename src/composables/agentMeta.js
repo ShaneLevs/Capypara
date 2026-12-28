@@ -1,4 +1,4 @@
-// Agent 展示元数据（纯数据、无副作用）：切换器下拉、设置弹窗的启停列表、统计页 Agent 分组标题共用。
+// Agent 展示元数据（纯数据、无副作用）：左侧切换栏、设置弹窗的启停列表、统计页 Agent 分组标题共用。
 // 放在 composables 而非 useAgentVisibility.js 里：后者在模块加载时会初始化 DB 并注册 watch，
 // 共享的展示组件（如热力图 tooltip）只需要名称/图标时不该被牵连。
 
@@ -21,7 +21,7 @@ export const LEGACY_AGENT_ORDERS = [
   // 第四版：Codex 接入统计，移动到统计组
   ["claude", "pi", "opencode", "dsh", "grok", "cline", "commandcode", "omp", "codex", "kimi", "minimax", "qoder", "zcode", "hermes"],
 ];
-// 「通用配置」不是 agent，但会出现在切换器下拉里，展示元数据与 agent 放一起便于复用
+// 「通用配置」不是 agent，但会出现在左侧切换栏里，展示元数据与 agent 放一起便于复用
 // 名称是唯一需要翻译的展示字段：这里只放 key，解析交给调用方（保持本文件纯数据、无副作用）
 export const COMMON_APP_META = { nameKey: "agents.common", icon: `${ASSET_BASE}logo.svg` };
 export const AGENT_META = {

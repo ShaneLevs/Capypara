@@ -3,22 +3,28 @@ import { useAppContext } from "../composables/useAppContext";
 import { useAgentVisibility } from "../composables/useAgentVisibility";
 import AgentIcon from "./AgentIcon.vue";
 
-// 左侧快速切换栏：窗口较宽时由 index.vue 控制挂载，与内容组成 flex 行整体居中（sticky 随滚动贴住视口顶部），
-// 与顶部下拉共用 useAgentVisibility 的可见 agent 数据与排序，点击向上抛 select。
+// 左侧快速切换栏：始终挂在 flex 行里随内容整体居中（sticky 随滚动贴住视口顶部）。
+// 窗口较宽时展开显示图标 + 名称；空间不足时由 index.vue 传入 collapsed，收起为仅图标的窄栏。
+// 与设置里的 Agent 显示共用 useAgentVisibility 的可见 agent 数据与排序，点击向上抛 select。
+const props = defineProps({
+  collapsed: { type: Boolean, default: false },
+});
 const emit = defineEmits(["select"]);
 const { activeApp } = useAppContext();
-const { AGENT_META, appDropdownOptions } = useAgentVisibility();
+const { AGENT_META, appSwitchOptions } = useAgentVisibility();
 
 const ASSET_BASE = import.meta.env.BASE_URL;
 </script>
 
 <template>
-  <nav class="agent-rail">
+  <nav class="agent-rail" :class="{ 'agent-rail--collapsed': props.collapsed }">
     <div
-      v-for="opt in appDropdownOptions"
+      v-for="opt in appSwitchOptions"
       :key="opt.value"
       class="agent-rail-item"
       :class="{ 'agent-rail-item--active': opt.value === activeApp }"
+      :title="props.collapsed ? opt.label : undefined"
+      :aria-label="props.collapsed ? opt.label : undefined"
       @click="emit('select', opt.value)"
     >
       <AgentIcon
@@ -49,6 +55,20 @@ const ASSET_BASE = import.meta.env.BASE_URL;
   background: var(--td-bg-color-container);
   border: 1px solid var(--td-component-border);
   border-radius: 9px;
+  transition: width 0.2s ease;
+}
+/* 窄窗口收起为仅图标：与展开时同款容器与选中态，只隐藏文字并把图标居中 */
+.agent-rail--collapsed {
+  width: 48px;
+}
+.agent-rail--collapsed .agent-rail-item {
+  justify-content: center;
+  padding: 6px 0;
+  gap: 0;
+}
+.agent-rail--collapsed .agent-rail-name {
+  max-width: 0;
+  opacity: 0;
 }
 .agent-rail-item {
   display: flex;
@@ -61,6 +81,7 @@ const ASSET_BASE = import.meta.env.BASE_URL;
   color: var(--td-text-color-primary);
   user-select: none;
   flex-shrink: 0;
+  transition: background-color 0.18s ease, box-shadow 0.18s ease, padding 0.2s ease, gap 0.2s ease;
 }
 .agent-rail-item:hover {
   background: var(--td-bg-color-container-hover);
@@ -81,8 +102,12 @@ const ASSET_BASE = import.meta.env.BASE_URL;
   background: var(--td-brand-color-light-hover);
 }
 .agent-rail-name {
+  min-width: 0;
+  max-width: 120px;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+  opacity: 1;
+  transition: max-width 0.2s ease, opacity 0.16s ease;
 }
 </style>

@@ -1,10 +1,9 @@
-import { h, ref, computed, watch } from "vue";
+import { ref, computed, watch } from "vue";
 import { i18n } from "../i18n";
 import { AGENT_ORDER, LEGACY_AGENT_ORDERS, AGENT_META, COMMON_APP_META, agentOptionsInOrder } from "./agentMeta";
-import AgentIcon from "../components/AgentIcon.vue";
 
 // Agent 显示管理：勾选/拖拽排序 → 按设备隔离持久化（uTools DB）+ 同步 uTools 启动指令。
-// 模块级单例，index.vue 设置弹窗（AgentVisibilitySettings）与切换器下拉共用。
+// 模块级单例，index.vue 设置弹窗（AgentVisibilitySettings）与左侧切换栏共用。
 // Agent 顺序与展示名（含图标）见 ./agentMeta.js（纯数据，统计页的 Agent 分组标题也用它）。
 
 // 启停状态按设备区分：主档 visible_agents_<nativeId>，旧共享档作首次迁移种子（只读）
@@ -124,29 +123,16 @@ const toggleAgentVisibility = (app, val) => {
 // 拖拽排序由 AgentVisibilitySettings 用 Pointer Events 实现（桌面版 Tauri 收不到 HTML5 drag 事件）：
 // 拖动期间在组件内维护草稿顺序，松手后整体写回 agentOrder，watch 自动持久化。
 
-// 切换器下拉项内容：图标 + 名称（TDesign Dropdown 的 content 支持 (h) => VNode）
-// name 省略时退回 meta.name（agent 用固定展示名，只有「通用」需要外部传翻译后的名字）
-const dropdownOptionContent = (meta, name = meta.name) => (createElement) =>
-  createElement("span", { class: "app-dropdown-option" }, [
-    meta.icon
-      ? createElement(AgentIcon, { src: meta.icon, size: 18 })
-      : null,
-    createElement("span", null, name),
-  ]);
-
-// 切换器下拉：通用恒显示 + 勾选的 agent，按拖拽排序后的顺序
-const appDropdownOptions = computed(() => {
+// 左侧切换栏选项：通用恒显示 + 勾选的 agent，按拖拽排序后的顺序
+const appSwitchOptions = computed(() => {
   // 读取 locale ref，确保切换语言时 computed 重新求值
   i18n.global.locale.value;
   const commonName = i18n.global.t(COMMON_APP_META.nameKey);
-  // content 是渲染函数（TDesign Dropdown 用）；label 是纯文本名称（侧栏 AgentSideRail 用，勿取 content）
-  const opts = [
-    { content: dropdownOptionContent(COMMON_APP_META, commonName), label: commonName, value: "common" },
-  ];
+  const opts = [{ label: commonName, value: "common" }];
   agentOrder.value.forEach((app) => {
     if (visibleAgents.value && visibleAgents.value[app]) {
       const meta = AGENT_META[app] || { name: app, icon: "" };
-      opts.push({ content: dropdownOptionContent(meta), label: meta.name, value: app });
+      opts.push({ label: meta.name, value: app });
     }
   });
   return opts;
@@ -162,7 +148,7 @@ export function useAgentVisibility() {
     AGENT_META,
     visibleAgents,
     agentOrder,
-    appDropdownOptions,
+    appSwitchOptions,
     visibleAgentOptions,
     toggleAgentVisibility,
   };
