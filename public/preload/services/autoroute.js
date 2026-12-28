@@ -363,7 +363,8 @@ const normalizeCounts = (raw) => ({
   cacheWriteTokens: statNum(raw && raw.cacheWriteTokens),
   outputTokens: statNum(raw && raw.outputTokens),
 });
-const normalizeSourceStat = (raw) => {
+// 来源 / 供应商共用同一层分组结构：分组本身计数 + models 明细
+const normalizeBreakdownGroup = (raw) => {
   const out = normalizeCounts(raw);
   out.models = {};
   if (raw && raw.models && typeof raw.models === "object" && !Array.isArray(raw.models)) {
@@ -373,15 +374,20 @@ const normalizeSourceStat = (raw) => {
   }
   return out;
 };
-// 兼容旧版每日档：只有顶层计数、没有 sources 时仍按原值保留，明细留空
-const normalizeDay = (raw) => {
-  const day = normalizeCounts(raw);
-  day.sources = {};
-  if (raw && raw.sources && typeof raw.sources === "object" && !Array.isArray(raw.sources)) {
-    for (const [source, sourceRaw] of Object.entries(raw.sources)) {
-      setOwn(day.sources, source, normalizeSourceStat(sourceRaw));
+const normalizeGroupMap = (raw) => {
+  const out = {};
+  if (raw && typeof raw === "object" && !Array.isArray(raw)) {
+    for (const [key, groupRaw] of Object.entries(raw)) {
+      setOwn(out, key, normalizeBreakdownGroup(groupRaw));
     }
   }
+  return out;
+};
+// 兼容旧版每日档：只有顶层计数、没有 sources / providers 时仍按原值保留，明细留空
+const normalizeDay = (raw) => {
+  const day = normalizeCounts(raw);
+  day.sources = normalizeGroupMap(raw && raw.sources);
+  day.providers = normalizeGroupMap(raw && raw.providers);
   return day;
 };
 
@@ -447,22 +453,27 @@ const addCounts = (target, success, promptTokens, cachedTokens, outputTokens, ca
 };
 
 const recordHistoryStats = (
-  time, success, promptTokens, cachedTokens, outputTokens, source = "", model = "", cacheWriteTokens = 0
+  time, success, promptTokens, cachedTokens, outputTokens, source = "", model = "", cacheWriteTokens = 0, provider = ""
 ) => {
   const state = loadHistory();
   const date = localDateKey(time);
   const day = state.days[date] || setOwn(state.days, date, normalizeDay(null));
   addCounts(day, success, promptTokens, cachedTokens, outputTokens, cacheWriteTokens);
 
-  // 分层明细：日期 → 来源（client）→ 模型（映射模式优先记映射名，与日志统计口径一致）
-  const sourceKey = typeof source === "string" ? source : "";
-  let sourceStat = ownGet(day.sources, sourceKey);
-  if (!sourceStat) sourceStat = setOwn(day.sources, sourceKey, normalizeSourceStat(null));
-  addCounts(sourceStat, success, promptTokens, cachedTokens, outputTokens, cacheWriteTokens);
   const modelKey = typeof model === "string" ? model : "";
-  let modelStat = ownGet(sourceStat.models, modelKey);
-  if (!modelStat) modelStat = setOwn(sourceStat.models, modelKey, normalizeCounts(null));
-  addCounts(modelStat, success, promptTokens, cachedTokens, outputTokens, cacheWriteTokens);
+  const addGroupEntry = (groups, key) => {
+    const groupKey = typeof key === "string" ? key : "";
+    let groupStat = ownGet(groups, groupKey);
+    if (!groupStat) groupStat = setOwn(groups, groupKey, normalizeBreakdownGroup(null));
+    addCounts(groupStat, success, promptTokens, cachedTokens, outputTokens, cacheWriteTokens);
+    let modelStat = ownGet(groupStat.models, modelKey);
+    if (!modelStat) modelStat = setOwn(groupStat.models, modelKey, normalizeCounts(null));
+    addCounts(modelStat, success, promptTokens, cachedTokens, outputTokens, cacheWriteTokens);
+  };
+  // 分层明细：日期 → 来源（client）/ 供应商（实际转发的 provider）→ 模型
+  // （映射模式优先记映射名，与日志统计口径一致）；两份分组并存，各自都能与当日总量对账
+  addGroupEntry(day.sources, source);
+  addGroupEntry(day.providers, provider);
 
   historyDirty = true;
   // 请求完成就落库：调用频率低（一次 API 调用一行），避免退出/崩溃时丢最后几条；
@@ -509,23 +520,28 @@ const cloneCounts = (s) => ({
   cacheWriteTokens: s.cacheWriteTokens,
   outputTokens: s.outputTokens,
 });
+const cloneGroupMap = (groups) => {
+  const out = {};
+  for (const [key, groupStat] of Object.entries(groups || {})) {
+    const groupOut = cloneCounts(groupStat);
+    groupOut.models = {};
+    for (const [model, modelStat] of Object.entries(groupStat.models || {})) {
+      setOwn(groupOut.models, model, cloneCounts(modelStat));
+    }
+    setOwn(out, key, groupOut);
+  }
+  return out;
+};
 const cloneDayDetail = (day) => {
   const out = cloneCounts(day);
-  out.sources = {};
-  for (const [source, sourceStat] of Object.entries(day.sources || {})) {
-    const sourceOut = cloneCounts(sourceStat);
-    sourceOut.models = {};
-    for (const [model, modelStat] of Object.entries(sourceStat.models || {})) {
-      setOwn(sourceOut.models, model, cloneCounts(modelStat));
-    }
-    setOwn(out.sources, source, sourceOut);
-  }
+  out.sources = cloneGroupMap(day.sources);
+  out.providers = cloneGroupMap(day.providers);
   return out;
 };
 
 // 详细统计与 getAutoRouteStatus 分开按需读取：网关页 500ms 轮询只拿轻量汇总，
 // 只有打开「更多统计数据」弹窗时才返回按日期 → 来源 → 模型的完整分层数据。
-// 返回结构兼容旧数据：较早的日期可能只有顶层计数，sources 为空对象。
+// 返回结构兼容旧数据：较早的日期可能只有顶层计数，sources / providers 为空对象。
 const getAutoRouteStatsDetail = () => {
   const { days } = loadHistory();
   const out = {};
@@ -632,6 +648,7 @@ const recordStats = (entry) => {
     entry.client || "",
     entry.alias || entry.model || "",
     cacheWrite,
+    entry.provider || "",
   );
 };
 

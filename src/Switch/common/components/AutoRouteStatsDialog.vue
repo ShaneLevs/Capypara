@@ -58,6 +58,7 @@ const AGENT_ID_BY_LABEL = new Map(
 );
 const sourceAgent = (key) => AGENT_ID_BY_LABEL.get(String(key || "").toLowerCase()) || "";
 const sourceLabel = (key) => (key ? key : t("commonApp.autoRoute.statsUnknownSource"));
+const providerLabel = (key) => (key ? key : t("commonApp.autoRoute.statsUnknownProvider"));
 const modelLabel = (key) => (key ? key : t("commonApp.autoRoute.statsUnknownModel"));
 const modelBrand = (key) => (key ? modelBrandFromName(key) : null);
 
@@ -210,7 +211,7 @@ const metricText = (row) => (metric.value === "requests"
   ? t("commonApp.autoRoute.statsCalls", { count: fmtExact(row.requests) })
   : t("commonApp.autoRoute.statsTokensValue", { value: fmtCompact(row.tokens) }));
 
-// 明细表数据：按当前时间范围汇总来源或模型（模型维度跨来源合并）
+// 明细表数据：按当前时间范围汇总来源 / 供应商 / 模型（模型维度跨来源合并）
 const tableRows = computed(() => {
   const totals = new Map();
   const addTo = (key, counts) => {
@@ -222,7 +223,14 @@ const tableRows = computed(() => {
     addCounts(target, counts);
   };
   for (const [, day] of rangeDays.value) {
-    if (!day || !day.sources) continue;
+    if (!day) continue;
+    if (tableDimension.value === "provider") {
+      for (const [providerKey, providerStat] of Object.entries(day.providers || {})) {
+        if (providerStat) addTo(providerKey, providerStat);
+      }
+      continue;
+    }
+    if (!day.sources) continue;
     for (const [sourceKey, sourceStat] of Object.entries(day.sources)) {
       if (!sourceStat) continue;
       if (tableDimension.value === "source") {
@@ -262,10 +270,20 @@ const rangeBreakdownRequests = computed(() => {
 });
 const hasLegacyRange = computed(() => rangeSummary.value.requests > rangeBreakdownRequests.value);
 
-// 堆叠柱状图数据：按当前指标把每天拆成来源 / 模型两个维度
+// 堆叠柱状图数据：按当前指标把每天拆成来源 / 供应商 / 模型三个维度
 const chartDays = computed(() => rangeDays.value.map(([date, day]) => {
   const sources = {};
+  const providers = {};
   const models = {};
+  for (const [providerKey, providerStat] of Object.entries(day.providers || {})) {
+    if (!providerStat) continue;
+    const providerValue = metricValue({
+      requests: Number(providerStat.requests) || 0,
+      promptTokens: Number(providerStat.promptTokens) || 0,
+      outputTokens: Number(providerStat.outputTokens) || 0,
+    });
+    if (providerValue > 0) providers[providerKey] = (providers[providerKey] || 0) + providerValue;
+  }
   for (const [sourceKey, sourceStat] of Object.entries(day.sources || {})) {
     if (!sourceStat) continue;
     const sourceValue = metricValue({
@@ -284,7 +302,7 @@ const chartDays = computed(() => rangeDays.value.map(([date, day]) => {
       if (modelValue > 0) models[modelKey] = (models[modelKey] || 0) + modelValue;
     }
   }
-  return { date, sources, models };
+  return { date, sources, providers, models };
 }));
 
 // ==================== 热力图 ====================
@@ -600,6 +618,7 @@ onUnmounted(() => {
             </div>
             <RadioGroup v-model="chartDimension" variant="default-filled" size="small">
               <RadioButton value="source">{{ t("commonApp.autoRoute.statsDimensionSource") }}</RadioButton>
+              <RadioButton value="provider">{{ t("commonApp.autoRoute.statsDimensionProvider") }}</RadioButton>
               <RadioButton value="model">{{ t("commonApp.autoRoute.statsDimensionModel") }}</RadioButton>
             </RadioGroup>
           </div>
@@ -619,6 +638,7 @@ onUnmounted(() => {
             </div>
             <RadioGroup v-model="tableDimension" variant="default-filled" size="small">
               <RadioButton value="source">{{ t("commonApp.autoRoute.statsDimensionSource") }}</RadioButton>
+              <RadioButton value="provider">{{ t("commonApp.autoRoute.statsDimensionProvider") }}</RadioButton>
               <RadioButton value="model">{{ t("commonApp.autoRoute.statsDimensionModel") }}</RadioButton>
             </RadioGroup>
           </div>
@@ -640,6 +660,9 @@ onUnmounted(() => {
                       <template v-if="tableDimension === 'source'">
                         <AgentIcon v-if="sourceAgent(row.key)" :src="AGENT_META[sourceAgent(row.key)].icon" :size="13" :alt="sourceLabel(row.key)" />
                         <span>{{ sourceLabel(row.key) }}</span>
+                      </template>
+                      <template v-else-if="tableDimension === 'provider'">
+                        <span>{{ providerLabel(row.key) }}</span>
                       </template>
                       <template v-else>
                         <BrandMark v-if="modelBrand(row.key)" :brand="modelBrand(row.key)" :name="modelLabel(row.key)" :size="12" class="ar-stats-model-mark" />

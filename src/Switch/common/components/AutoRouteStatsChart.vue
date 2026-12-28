@@ -1,6 +1,6 @@
 <script setup>
 // 网关统计堆叠柱状图：展示方式对齐通用统计页的 UsageTokenChart。
-// - 维度：来源（User-Agent 标签）/ 模型
+// - 维度：来源（User-Agent 标签）/ 供应商（实际转发的上游）/ 模型
 // - 指标：Tokens / 调用次数
 // - 分桶：≤30 天按天、≤180 天按周（周日对齐）、更久按月
 // - 分类按区间总量排名前 10 单独着色，其余合并为「其他」
@@ -17,9 +17,9 @@ const { t, locale } = useI18n();
 const { formatStat } = useUnitFormat();
 
 const props = defineProps({
-  // [{ date: 'YYYY-MM-DD', sources: { label: value }, models: { name: value } }]，按日期升序
+  // [{ date: 'YYYY-MM-DD', sources: { label: value }, providers: { name: value }, models: { name: value } }]，按日期升序
   days: { type: Array, default: () => [] },
-  // 'source' | 'model'
+  // 'source' | 'provider' | 'model'
   dimension: { type: String, default: "model" },
   // 'tokens' | 'requests'
   metric: { type: String, default: "tokens" },
@@ -52,6 +52,9 @@ const categoryLabel = (key) => {
   if (props.dimension === "source") {
     return key || t("commonApp.autoRoute.statsUnknownSource");
   }
+  if (props.dimension === "provider") {
+    return key || t("commonApp.autoRoute.statsUnknownProvider");
+  }
   return key || t("commonApp.autoRoute.statsUnknownModel");
 };
 const sourceAgentOf = (key) => AGENT_ID_BY_LABEL.get(String(key || "").toLowerCase()) || "";
@@ -71,7 +74,12 @@ const weekKeyOf = (dateStr) => {
 };
 
 const catsOf = (day) => {
-  const raw = (props.dimension === "source" ? day.sources : day.models) || {};
+  const byDimension = props.dimension === "source"
+    ? day.sources
+    : props.dimension === "provider"
+      ? day.providers
+      : day.models;
+  const raw = byDimension || {};
   return Object.entries(raw).filter(([, value]) => value > 0);
 };
 
@@ -444,7 +452,7 @@ watch(
                 class="ar-chart-legend-mark"
               />
               <span
-                v-else-if="dimension === 'source'"
+                v-else-if="dimension === 'source' || dimension === 'provider'"
                 class="ar-chart-legend-dot"
                 :style="{ background: row.color }"
               ></span>

@@ -1,7 +1,7 @@
 // 网关分层统计冒烟测试：node tests/smoke-autoroute-stats-test.cjs（仓库根目录运行）
 // 验证：
 //   1. 旧版历史档（只有每日总量）仍能读出汇总与明细占位；
-//   2. 新请求按 日期 → 来源 → 模型 落库，计数 / token 与顶层总量一致；
+//   2. 新请求按 日期 → 来源 / 供应商 → 模型 落库，计数 / token 与顶层总量一致；
 //   3. 旧机器档作为种子读取后写入新档时保留旧数据，且不误用旧档 _rev。
 const http = require('node:http')
 const net = require('node:net')
@@ -151,6 +151,7 @@ const todayKey = () => {
   const legacyDetail = autoroute.getAutoRouteStatsDetail()
   ok(legacyDetail.days['2025-01-02'] && legacyDetail.days['2025-01-02'].requests === 3, '旧档日期详情保留')
   ok(Object.keys(legacyDetail.days['2025-01-02'].sources || {}).length === 0, '旧档明细为空但不报错')
+  ok(Object.keys(legacyDetail.days['2025-01-02'].providers || {}).length === 0, '旧档供应商明细为空但不报错')
 
   console.log('新请求分层落库')
   await autoroute.startAutoRoute()
@@ -181,6 +182,14 @@ const todayKey = () => {
     (acc, s) => acc + Object.values(s.models).reduce((sum, m) => sum + m.requests, 0), 0
   )
   ok(nested === today.requests && nestedByModel === today.requests, '来源 / 模型明细与当日总量一致')
+  const provMock = today.providers.mock
+  ok(provMock && provMock.requests === 4, '供应商聚合正确')
+  ok(provMock.models.m1 && provMock.models.m1.requests === 3 && provMock.models.m2.requests === 1, '供应商 / 模型正确')
+  ok(provMock.models.m1.promptTokens === 15 && provMock.models.m1.outputTokens === 9, '供应商 m1 token 汇总正确')
+  const nestedByProvider = Object.values(today.providers).reduce(
+    (acc, p) => acc + Object.values(p.models).reduce((sum, m) => sum + m.requests, 0), 0
+  )
+  ok(nestedByProvider === today.requests, '供应商明细与当日总量一致')
 
   const after = autoroute.getAutoRouteStatus()
   ok(after.history.today.requests === 4 && after.history.total.requests === 7, '汇总统计按旧档 + 新请求累计')
@@ -191,6 +200,7 @@ const todayKey = () => {
   ok(!!saved, '新档已写入本运行形态文档')
   ok(saved.days['2025-01-02'] && saved.days['2025-01-02'].requests === 3, '写入后旧日期总量未被覆盖')
   ok(!!saved.days[todayKey()].sources['Claude Code'].models.m1, '写入后分层数据已持久化')
+  ok(!!saved.days[todayKey()].providers.mock.models.m1, '写入后供应商分层数据已持久化')
   ok(store.get(legacyDocId).days['2025-01-02'].requests === 3, '旧机器档保持原样')
 
   await autoroute.stopAutoRoute()
