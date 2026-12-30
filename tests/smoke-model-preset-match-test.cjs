@@ -117,6 +117,23 @@ const newestOf = (predicate) =>
     assert.strictEqual(find(''), null)
   })
 
+  check('已知计费/渠道后缀仍匹配基础模型', () => {
+    const findEco = createModelPresetMatcher([
+      {
+        id: 'kimi-k3.2-flash',
+        name: 'Kimi K3.2 Flash',
+        lab: 'moonshotai',
+        family: 'kimi',
+        aliases: ['moonshotai/kimi-k3.2-flash'],
+      },
+    ])
+    const result = findEco('kimi-k3.2-flash-eco')
+    assert.ok(result, '带 eco 后缀的 ID 没有匹配')
+    assert.strictEqual(result.preset.id, 'kimi-k3.2-flash')
+    // 未知后缀依然不猜，避免把不同能力的变体误认成基础模型
+    assert.strictEqual(findEco('kimi-k3.2-flash-unknown'), null)
+  })
+
   check('OpenRouter 冒号变体回到基础模型', () => {
     const findVariant = createModelPresetMatcher([
       {

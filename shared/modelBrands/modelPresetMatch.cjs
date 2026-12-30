@@ -21,6 +21,7 @@ const ALLOWED_SUFFIX_TOKENS = new Set([
   "chat",
   "batch",
   "extended",
+  "eco",
   "nitro",
   "floor",
   "exacto",
