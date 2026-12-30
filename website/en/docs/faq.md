@@ -53,7 +53,7 @@ Differences to keep in mind:
 
 - **Gateway**: each side configures its own port, toggle and key. Both can run, on different ports.
 - **Search keywords**: uTools keyword launching exists only in the plugin; the desktop app switches from the left rail.
-- **Desktop only**: tray panel, compact popup, launch at login, hide Dock icon, auto-update, and client detection in agent visibility.
+- **Desktop only**: tray panel, launch at login, hide Dock icon, auto-update, and client detection in agent visibility.
 
 Running them together is safe; writes hit disk immediately, so the later writer sees the earlier one's data.
 

@@ -12,14 +12,15 @@
     i18n() / locale() / statsUnit()
 
   两个页签：
-  - 网关：运行状态 + 统计口径 + 数据卡片（调用次数 / 成功率 / 实时输出速率 / Token 消耗 / 缓存命中率）
-    + 接入模式配置（模型直连 / 模型映射，改动即时落库）+ Skill 分类
-  - 用量：通用统计的 Token 柱状图（按模型 / Agent）+ 订阅用量
+  - 网关：运行状态行（含端口 / 实时输出速率 / 重启）+ 今日统计 2×2（Token 消耗 / 调用次数 /
+    成功率 / 缓存命中率，固定今日口径）+ 接入模式（模型直连 / 模型映射，改动即时落库）
+    + Skill 分类（全部平铺换行，多选并集）
+  - 用量：近 14 天 Token 总量摘要 + 柱状图（按模型 / Agent）+ 两列排行榜图例
+    + 订阅用量紧凑行（每行双窗口进度条 / 余额型峰谷标签）
 
-  实时输出速率与网关页一致：大浮窗统计卡片第一行调用 / 成功率 / 实时输出速率，第二行
-  Token 消耗 / 缓存命中率；小浮窗里同样显示（口径都是本次运行的在途流式速率）。
-  小浮窗的每个余量圆环都是一块独立组件（.mini-ring-slot[data-mini-ring]），贴边单列时
-  才能各占一行；后续加月度统计之类的展示同样新增一块，不要再把多个圆环塞进同一容器。
+  映射行收起态是「别名 → 图标 目标」流式单行（别名按内容宽度，不固定截断），
+  点开后在行内编辑别名 / 策略 / 多模型；模型图标走 preload 的 logos 字典，
+  Agent 图标用 public/ 下的彩色 SVG（与主窗口同源）。
 
   桌面版的玻璃背景由原生视图绘制，页面根节点保持透明；uTools 版用 CSS 画出可点击背景。
 -->
@@ -159,181 +160,6 @@
   .panel-head-close:hover { background: var(--hover); color: var(--text); }
   .panel-head-close:active { background: var(--press); }
 
-  /* ---------- 小浮窗（mini 模式） ---------- */
-  html.cc-mini .panel-head,
-  html.cc-mini .tab-row,
-  html.cc-mini #offline-note,
-  html.cc-mini #scroll,
-  html.cc-mini .footer,
-  html.cc-mini #toast { display: none !important; }
-
-  .mini { display: none; }
-  html.cc-mini .mini {
-    display: flex;
-    position: relative;
-    align-items: center;
-    height: 60px;
-    /* 宽度由页面量出内容后让宿主自适应。hover 才出现的放大/关闭按钮是绝对定位的浮层，
-       不占布局宽度，它们盖在内容上方（内容区自己给右上角留一点呼吸空间）。 */
-    padding: 0 12px;
-    /* 小浮窗不能设成窗口拖动区域：拖动区域不派发鼠标事件，hover 和按钮都会失效。
-       拖动改由页面 mousedown + 适配层 dragWindow 完成。 */
-  }
-  .mini-inner {
-    display: flex;
-    align-items: center;
-    gap: 10px;
-    width: max-content;
-  }
-  .mini-usage {
-    display: flex;
-    flex-direction: column;
-    gap: 1px;
-    flex: none;
-    min-width: 0;
-  }
-  .mini-rate { padding-left: 10px; border-left: 0.5px solid var(--divider); }
-  .mini-label {
-    font-size: 9.5px;
-    color: var(--muted);
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
-  }
-  .mini-tokens {
-    font-size: 15px;
-    font-weight: 600;
-    line-height: 1.15;
-    letter-spacing: -0.01em;
-    font-variant-numeric: tabular-nums;
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
-  }
-  /* 每个余量圆环都是一块独立组件（.mini-ring-slot），贴边单列时自然各占一行。
-     后续增加月度统计等展示时同样新增一块，不要再把多个圆环塞进同一容器。
-     圆环底部有意留开口，百分比数字画在开口里，与圆弧同属一个 SVG（见 miniRing()）。
-     窗口宽度完全由内容决定，这里不要给右侧加内边距去避让浮层按钮。 */
-  .mini-ring-slot {
-    display: flex;
-    flex: none;
-    align-items: center;
-  }
-  .mini-ring-slot[hidden] { display: none; }
-  .mini-ring-item {
-    display: flex;
-    align-items: center;
-    flex: none;
-  }
-  /* 圆环是一个缺底开口的环境：圆弧从百分比数字左侧起笔，绕过顶部落到右侧，
-     数字就嵌在开口里，成为圆环的一部分（不是一个单独的标签）。 */
-  .mini-ring {
-    width: 38px;
-    height: 38px;
-    flex: none;
-  }
-  .mini-ring-track {
-    fill: none;
-    stroke: var(--track);
-    stroke-width: 2.8;
-    stroke-linecap: round;
-  }
-  .mini-ring-fill {
-    fill: none;
-    stroke-width: 2.8;
-    stroke-linecap: round;
-    transition: stroke-dasharray 0.3s ease;
-  }
-  .mini-ring-window {
-    font-size: 8.6px;
-    font-weight: 500;
-    fill: var(--muted);
-  }
-  .mini-ring-percent {
-    font-size: 10.8px;
-    font-weight: 600;
-    fill: var(--text);
-    font-variant-numeric: tabular-nums;
-    letter-spacing: -0.03em;
-  }
-  /* 放大 / 关闭按钮是浮层，不参与布局宽度：只在 hover 时出现，盖在内容右上角。
-     如果给它们预留内边距，贴边单列（内容最窄只有一块 38px 圆环）的窗口会被放大一倍宽。 */
-  .mini-actions {
-    position: absolute;
-    z-index: 2;
-    top: 3px;
-    right: 3px;
-    display: flex;
-    gap: 1px;
-    opacity: 0;
-    pointer-events: none;
-    transition: opacity 0.12s ease;
-  }
-  .mini:hover .mini-actions,
-  .mini:focus-within .mini-actions {
-    opacity: 1;
-    pointer-events: auto;
-  }
-  .mini-action {
-    display: grid;
-    place-items: center;
-    width: 17px;
-    height: 17px;
-    margin: 0;
-    padding: 0;
-    border: 0;
-    border-radius: 5px;
-    background: var(--card);
-    color: var(--muted);
-    font: inherit;
-    font-size: 11px;
-    line-height: 1;
-    cursor: default;
-    outline: none;
-    -webkit-app-region: no-drag;
-    app-region: no-drag;
-    -webkit-appearance: none;
-    appearance: none;
-  }
-  .mini-action:hover { background: var(--press); color: var(--text); }
-  .mini-action svg { width: 10px; height: 10px; display: block; }
-
-  /* 贴边模式：吸附在屏幕左/右边缘时，一行四块改为自上而下单列 */
-  html.cc-mini.cc-mini-dock .mini {
-    height: auto;
-    padding: 10px 12px;
-  }
-  html.cc-mini.cc-mini-dock .mini-inner {
-    flex-direction: column;
-    align-items: flex-start;
-    gap: 7px;
-  }
-  html.cc-mini.cc-mini-dock .mini-usage { width: 100%; }
-  html.cc-mini.cc-mini-dock .mini-rate {
-    padding-left: 0;
-    padding-top: 7px;
-    border-left: 0;
-    border-top: 0.5px solid var(--divider);
-  }
-  html.cc-mini.cc-mini-dock .mini-ring-slot {
-    align-self: stretch;
-    padding-top: 7px;
-    border-top: 0.5px solid var(--divider);
-  }
-  /* 两块圆环都显示时只在第一块上方画分隔线 */
-  html.cc-mini.cc-mini-dock .mini-ring-slot:not([hidden]) ~ .mini-ring-slot:not([hidden]) {
-    padding-top: 0;
-    border-top: 0;
-  }
-  html.cc-mini[data-mini-dock="left"] #panel {
-    border-top-left-radius: 0;
-    border-bottom-left-radius: 0;
-  }
-  html.cc-mini[data-mini-dock="right"] #panel {
-    border-top-right-radius: 0;
-    border-bottom-right-radius: 0;
-  }
-
   /* ---------- 页签（网关 / 用量） ---------- */
   .tab-row {
     display: flex;
@@ -353,7 +179,7 @@
   .tabs button {
     flex: 1 1 0;
     margin: 0;
-    padding: 4px 0 5px;
+    padding: 3px 0 4px;
     border: 0;
     border-radius: 7px;
     background: transparent;
@@ -380,18 +206,20 @@
     max-height: 470px;
     overflow-y: auto;
     overscroll-behavior: contain;
-    padding: 11px 14px 10px;
+    padding: 9px 14px 9px;
   }
   #scroll::-webkit-scrollbar { width: 0; height: 0; }
+  #scroll:hover::-webkit-scrollbar { width: 4px; }
+  #scroll:hover::-webkit-scrollbar-thumb { background: var(--track); border-radius: 4px; }
 
   .pane[hidden] { display: none; }
 
-  /* ---------- 网关状态（右侧是重启网关） ---------- */
+  /* ---------- 网关状态行（状态 + 端口 + 实时速率 + 重启） ---------- */
   .status-row {
     display: flex;
     align-items: center;
     gap: 8px;
-    min-height: 20px;
+    min-height: 22px;
     padding: 0 2px;
   }
   .status {
@@ -409,32 +237,44 @@
     background: var(--off);
     box-shadow: 0 0 0 3px var(--off-ring);
   }
-  .dot.ok {
-    background: var(--good);
-    box-shadow: 0 0 0 3px var(--good-ring);
-  }
-  .dot.warn {
-    background: var(--warn);
-    box-shadow: 0 0 0 3px var(--warn-ring);
-  }
-  .dot.bad {
-    background: var(--bad);
-    box-shadow: 0 0 0 3px var(--bad-ring);
-  }
+  .dot.ok { background: var(--good); box-shadow: 0 0 0 3px var(--good-ring); }
+  .dot.warn { background: var(--warn); box-shadow: 0 0 0 3px var(--warn-ring); }
+  .dot.bad { background: var(--bad); box-shadow: 0 0 0 3px var(--bad-ring); }
   .status-text {
     font-size: 12px;
-    font-weight: 500;
+    font-weight: 600;
     letter-spacing: 0.005em;
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
   }
+  .status-right {
+    flex: none;
+    display: flex;
+    align-items: center;
+    gap: 7px;
+  }
+  .tps-pill {
+    display: inline-flex;
+    align-items: baseline;
+    gap: 3px;
+    padding: 1px 6px 2px;
+    border-radius: 6px;
+    background: var(--good-ring);
+    color: var(--good);
+    font-size: 11px;
+    font-weight: 650;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+  }
+  .tps-pill small { font-size: 9.5px; font-weight: 500; opacity: 0.85; }
+  .tps-pill.idle { background: var(--track); color: var(--muted); }
 
-  /* 纯文字按钮（重启网关 / 底部动作），与截图里的轻量链接一致 */
+  /* 纯文字按钮（重启 / 底部动作） */
   .text-button {
     flex: none;
     margin: 0;
-    padding: 2px 2px;
+    padding: 2px 3px;
     border: 0;
     border-radius: 6px;
     background: transparent;
@@ -451,116 +291,68 @@
   .text-button:active { color: var(--text); opacity: 0.7; }
   .text-button[disabled] { color: var(--faint); pointer-events: none; }
 
-  /* ---------- 统计口径切换 ---------- */
-  .scope-row {
+  /* ---------- 分组（inset 风格） ---------- */
+  .g-head {
     display: flex;
     align-items: center;
-    margin-top: 13px;
-    padding: 0 2px;
-  }
-  .scope-row[hidden] { display: none; }
-  .scope {
-    display: inline-flex;
-    gap: 2px;
-    padding: 2px;
-    border-radius: 8px;
-    background: var(--track);
-  }
-  .scope button {
-    margin: 0;
-    padding: 3px 9px;
-    border: 0;
-    border-radius: 6px;
-    background: transparent;
-    color: var(--muted);
-    font: inherit;
-    font-size: 11.5px;
-    font-weight: 500;
-    line-height: 1.25;
-    white-space: nowrap;
-    cursor: default;
-    outline: none;
-    -webkit-appearance: none;
-    appearance: none;
-  }
-  .scope button:hover { color: var(--text); }
-  .scope button.on {
-    background: var(--pill);
-    color: var(--text);
-    font-weight: 600;
-    box-shadow: 0 0.5px 2px rgba(0, 0, 0, 0.16), 0 0 0 0.5px rgba(0, 0, 0, 0.04);
-  }
-
-  /* ---------- 统计卡片 ---------- */
-  .stats {
-    display: grid;
-    grid-template-columns: repeat(6, minmax(0, 1fr));
-    gap: 7px;
-    margin-top: 8px;
-  }
-  .stats[hidden] { display: none; }
-  .stat {
-    grid-column: span 2;
-    background: var(--card);
-    border: 0.5px solid var(--card-edge);
-    border-radius: 10px;
-    padding: 9px 11px 8px;
-    min-width: 0;
-  }
-  /* 第二行只有两块，各占半行铺满，和网关页统计卡片一致 */
-  .stat:nth-child(n + 4) { grid-column: span 3; }
-  /* 五项统计：第一行调用 / 成功率 / 实时输出速率，第二行 Token / 缓存命中 */
-  .stat-label {
-    font-size: 10.5px;
-    color: var(--muted);
-    letter-spacing: 0.01em;
-    white-space: nowrap;
-  }
-  .stat-value {
-    margin-top: 3px;
-    font-size: 19px;
-    font-weight: 600;
-    line-height: 1.15;
-    letter-spacing: -0.015em;
-    font-variant-numeric: tabular-nums;
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
-  }
-
-  /* ---------- 段落标题 ---------- */
-  .section { margin-top: 14px; }
-  .section[hidden] { display: none; }
-  .section-head {
-    display: flex;
-    align-items: baseline;
     justify-content: space-between;
-    padding: 0 2px;
-    margin-bottom: 7px;
+    gap: 8px;
+    margin: 9px 2px 5px;
     font-size: 11px;
     font-weight: 600;
     color: var(--muted);
     letter-spacing: 0.02em;
   }
-  .section-head .section-note {
-    font-weight: 400;
-    letter-spacing: 0;
-    color: var(--faint);
+  .g-head[hidden] { display: none; }
+  .g-note { font-weight: 400; color: var(--faint); letter-spacing: 0; font-size: 10.5px; }
+  .group {
+    border-radius: 10px;
+    background: var(--card);
+    border: 0.5px solid var(--card-edge);
+    overflow: hidden;
   }
+  .group[hidden] { display: none; }
 
-  /* ---------- 接入模式 ---------- */
-  .mode-head {
+  /* 今日统计 2×2 */
+  .today-grid { display: grid; grid-template-columns: 1fr 1fr; }
+  .today-grid[hidden] { display: none; }
+  .tg-cell { padding: 5px 10px 6px; min-width: 0; }
+  .tg-cell:nth-child(odd) { border-right: 0.5px solid var(--divider); }
+  .tg-cell:nth-child(n + 3) { border-top: 0.5px solid var(--divider); }
+  .tg-label {
+    font-size: 10.5px;
+    color: var(--muted);
+    letter-spacing: 0.01em;
+    white-space: nowrap;
+  }
+  .tg-val {
+    margin-top: 2px;
+    font-size: 16px;
+    font-weight: 650;
+    line-height: 1.15;
+    letter-spacing: -0.015em;
+    font-variant-numeric: tabular-nums;
     display: flex;
     align-items: center;
-    justify-content: space-between;
-    gap: 8px;
-    padding: 0 2px;
-    margin-bottom: 7px;
+    gap: 7px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
   }
-  .mode-head .section-head {
-    padding: 0;
-    margin: 0;
+  .tg-val.warn { color: var(--warn); }
+  .tg-val.bad { color: var(--bad); }
+  .mini-bar {
+    flex: 1 1 auto;
+    max-width: 40px;
+    min-width: 14px;
+    height: 4px;
+    border-radius: 999px;
+    background: var(--track);
+    overflow: hidden;
   }
+  .mini-bar > span { display: block; height: 100%; border-radius: 999px; }
+
+  /* ---------- 接入模式 ---------- */
   .segment {
     display: inline-flex;
     gap: 2px;
@@ -600,12 +392,11 @@
     width: 100%;
     margin: 0;
     padding: 8px 10px;
-    border: 0.5px solid var(--card-edge);
-    border-radius: 9px;
-    background: var(--card);
+    border: 0;
+    background: transparent;
     color: var(--text);
     font: inherit;
-    font-size: 12px;
+    font-size: 11.5px;
     text-align: left;
     cursor: default;
     outline: none;
@@ -623,31 +414,30 @@
   .model-summary .chev {
     flex: none;
     color: var(--muted);
-    font-size: 14px;
+    font-size: 13px;
     line-height: 1;
     transition: transform 0.15s ease;
   }
   .model-summary.open .chev { transform: rotate(90deg); }
 
   .picker {
-    margin-top: 6px;
-    border: 0.5px solid var(--card-edge);
-    border-radius: 9px;
-    background: var(--card);
+    border-top: 0.5px solid var(--divider);
+    background: rgba(0, 0, 0, 0.1);
     overflow: hidden;
   }
+  .cc-panel-utools .picker { background: rgba(0, 0, 0, 0.03); }
   .picker[hidden] { display: none; }
   .picker-search {
     display: block;
     width: 100%;
     margin: 0;
-    padding: 7px 9px;
+    padding: 6px 9px;
     border: 0;
     border-bottom: 0.5px solid var(--divider);
     background: transparent;
     color: var(--text);
     font: inherit;
-    font-size: 12px;
+    font-size: 11.5px;
     outline: none;
     user-select: text;
     -webkit-user-select: text;
@@ -656,7 +446,7 @@
   }
   .picker-search::placeholder { color: var(--faint); }
   .picker-list {
-    max-height: 214px;
+    max-height: 200px;
     overflow-y: auto;
     overscroll-behavior: contain;
     padding: 4px;
@@ -670,7 +460,7 @@
     gap: 6px;
     width: 100%;
     margin: 0;
-    padding: 5px 6px;
+    padding: 4px 6px;
     border: 0;
     border-radius: 6px;
     background: transparent;
@@ -724,15 +514,8 @@
     line-height: 1;
     background: transparent;
   }
-  .check.on {
-    border-color: var(--good);
-    background: var(--good);
-  }
-  .check.part {
-    border-color: var(--good);
-    background: var(--good);
-    opacity: 0.55;
-  }
+  .check.on { border-color: var(--good); background: var(--good); }
+  .check.part { border-color: var(--good); background: var(--good); opacity: 0.55; }
 
   .picker-models { padding: 1px 0 3px 18px; }
   .picker-item {
@@ -769,42 +552,94 @@
     text-align: center;
   }
 
-  /* ---------- 模型映射 ---------- */
-  .mapping-row {
+  /* ---------- 模型映射：收起态流式单行，展开态行内编辑 ---------- */
+  .mapping-row + .mapping-row { border-top: 0.5px solid var(--divider); }
+  .mapping-summary {
     display: flex;
-    flex-direction: column;
-    gap: 5px;
-    margin-top: 8px;
-  }
-  .mapping-row:first-child { margin-top: 0; }
-  /* 只配置一个模型时回到原来的单行布局；添加第二个模型的入口常显 */
-  .mapping-row.is-single {
-    position: relative;
-    flex-direction: row;
     align-items: center;
-    gap: 5px;
-    margin-top: 6px;
-  }
-  .mapping-row.is-single .mapping-alias { flex: none; width: 76px; min-width: 0; }
-  .mapping-add-model {
-    flex: none;
-    width: 19px;
-    height: 23px;
+    gap: 6px;
+    width: 100%;
     margin: 0;
-    padding: 0;
-    border: 0.5px solid var(--card-edge);
-    border-radius: 6px;
-    background: var(--card);
-    color: var(--faint);
+    padding: 5px 10px;
+    min-height: 30px;
+    border: 0;
+    background: transparent;
+    color: var(--text);
     font: inherit;
-    font-size: 14px;
-    line-height: 1;
+    font-size: 11.5px;
+    text-align: left;
     cursor: default;
     outline: none;
     -webkit-appearance: none;
     appearance: none;
   }
-  .mapping-add-model:hover { background: var(--hover); color: var(--text); }
+  .mapping-summary:hover { background: var(--hover); }
+  .mapping-summary.open { background: var(--hover); }
+  .mapping-alias-text {
+    flex: 0 1 auto;
+    min-width: 0;
+    max-width: 46%;
+    font-weight: 500;
+    font-family: ui-monospace, "SF Mono", Menlo, monospace;
+    font-size: 11px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .mapping-alias-text.empty { color: var(--faint); font-family: inherit; font-weight: 400; }
+  .mapping-arrow { flex: none; color: var(--faint); font-size: 11px; }
+  .mapping-target-text {
+    flex: 1 1 auto;
+    min-width: 0;
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    color: var(--muted);
+    white-space: nowrap;
+    overflow: hidden;
+  }
+  .mapping-target-text.has-value { color: var(--text); }
+  .mapping-target-name {
+    flex: 1 1 auto;
+    min-width: 0;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .mapping-chev {
+    flex: none;
+    color: var(--faint);
+    font-size: 12px;
+    line-height: 1;
+    transition: transform 0.15s ease;
+  }
+  .mapping-summary.open .mapping-chev { transform: rotate(90deg); }
+  .mapping-badge {
+    flex: none;
+    width: 15px;
+    height: 15px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    border-radius: 50%;
+    background: var(--track);
+    color: var(--faint);
+    font-size: 9px;
+    font-variant-numeric: tabular-nums;
+  }
+  .mapping-badge.is-active { background: var(--good); color: #fff; font-weight: 600; }
+  .mapping-badge.is-switchable { cursor: pointer; }
+  .mapping-badge.is-switchable:hover { filter: brightness(0.94); }
+
+  .mapping-editor {
+    padding: 6px 10px 9px;
+    background: rgba(0, 0, 0, 0.14);
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+  .cc-panel-utools .mapping-editor { background: rgba(0, 0, 0, 0.04); }
+  .mapping-editor[hidden] { display: none; }
   .mapping-row-head { display: flex; align-items: center; gap: 5px; }
   .mapping-alias {
     flex: 1 1 auto;
@@ -825,12 +660,12 @@
   }
   .mapping-alias::placeholder { color: var(--faint); }
   .mapping-alias:focus { border-color: var(--good); }
-  .mapping-strategy-wrap { position: relative; flex: none; width: 86px; display: flex; }
+  .mapping-strategy-wrap { position: relative; flex: none; width: 92px; display: flex; }
   .mapping-strategy {
     flex: 1 1 auto;
     width: 100%;
     margin: 0;
-    padding: 5px 14px 5px 4px;
+    padding: 5px 14px 5px 5px;
     border: 0.5px solid var(--card-edge);
     border-radius: 7px;
     background: var(--card);
@@ -866,12 +701,7 @@
     font-size: 9.5px;
     font-variant-numeric: tabular-nums;
   }
-  /* 当前在用模型（failover 默认策略）：与托盘里的绿点同色 */
-  .mapping-model-index.is-active {
-    background: var(--good);
-    color: #fff;
-    font-weight: 600;
-  }
+  .mapping-model-index.is-active { background: var(--good); color: #fff; font-weight: 600; }
   .mapping-model-index.is-switchable { cursor: pointer; }
   .mapping-model-index.is-switchable:hover { filter: brightness(0.94); }
   .mapping-target {
@@ -897,13 +727,6 @@
   .mapping-target:hover { background: var(--hover); }
   .mapping-target.has-value { color: var(--text); }
   .mapping-target .chev { flex: none; color: var(--faint); font-size: 11px; }
-  .mapping-target-name {
-    flex: 1 1 auto;
-    min-width: 0;
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
-  }
   .mapping-del {
     flex: none;
     width: 21px;
@@ -961,14 +784,13 @@
   .add-mapping-model[disabled] { opacity: 0.45; pointer-events: none; }
 
   .mapping-picker {
-    margin: 5px 0 2px;
     border: 0.5px solid var(--card-edge);
     border-radius: 8px;
     background: var(--card);
     overflow: hidden;
   }
   .mapping-options {
-    max-height: 176px;
+    max-height: 156px;
     overflow-y: auto;
     overscroll-behavior: contain;
     padding: 4px;
@@ -1018,29 +840,30 @@
     overflow: hidden;
     text-overflow: ellipsis;
   }
+
   .mapping-foot {
     display: flex;
     align-items: center;
     justify-content: space-between;
     gap: 8px;
-    margin-top: 7px;
-    padding: 0 1px;
+    padding: 5px 10px;
+    border-top: 0.5px solid var(--divider);
+    font-size: 11px;
   }
   .add-mapping {
     margin: 0;
-    padding: 3px 8px;
-    border: 0.5px dashed var(--faint);
-    border-radius: 7px;
+    padding: 1px 0;
+    border: 0;
     background: transparent;
     color: var(--muted);
     font: inherit;
-    font-size: 11.5px;
+    font-size: 11px;
     cursor: default;
     outline: none;
     -webkit-appearance: none;
     appearance: none;
   }
-  .add-mapping:hover { border-color: var(--good); color: var(--text); }
+  .add-mapping:hover { color: var(--text); }
   .add-mapping[disabled] { opacity: 0.45; pointer-events: none; }
   .mapping-count {
     font-size: 10.5px;
@@ -1049,23 +872,23 @@
     white-space: nowrap;
   }
 
-  /* ---------- Skill 分类（标签按钮，已选的亮起） ---------- */
+  /* ---------- Skill 分类（标签按钮，多选；全量平铺换行） ---------- */
+  .category-wrap { padding: 8px 9px; }
   .category-tags {
     display: flex;
     flex-wrap: wrap;
     gap: 6px;
-    padding: 1px 2px 2px;
   }
   .category-tag {
     max-width: 100%;
     margin: 0;
-    padding: 3px 9px 4px;
+    padding: 3px 10px 4px;
     border: 0.5px solid var(--card-edge);
     border-radius: 999px;
     background: var(--card);
     color: var(--muted);
     font: inherit;
-    font-size: 11.5px;
+    font-size: 11px;
     font-weight: 500;
     line-height: 1.3;
     white-space: nowrap;
@@ -1086,48 +909,76 @@
     font-weight: 600;
   }
 
-  /* ---------- Token 柱状图 ---------- */
+  /* ---------- 用量：摘要 + 图表卡 + 排行榜 ---------- */
   .usage-head {
     display: flex;
-    align-items: center;
+    align-items: flex-end;
     justify-content: space-between;
     gap: 8px;
-    padding: 0 2px;
-    margin-bottom: 4px;
+    padding: 0 2px 2px;
   }
-  .usage-head .section-head {
-    padding: 0;
-    margin: 0;
-    justify-content: flex-start;
+  .usage-head-main { min-width: 0; }
+  .u-total-label {
+    display: flex;
+    align-items: baseline;
+    gap: 5px;
+    font-size: 10.5px;
+    color: var(--muted);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
   }
   .usage-range {
+    font-size: 10px;
+    color: var(--faint);
+    white-space: nowrap;
+  }
+  .u-total {
+    margin-top: 1px;
+    font-size: 20px;
+    font-weight: 680;
+    letter-spacing: -0.02em;
+    line-height: 1.15;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+  }
+  .u-avg {
+    margin-left: 6px;
     font-size: 10.5px;
     font-weight: 400;
-    color: var(--faint);
     letter-spacing: 0;
-    margin-left: 5px;
+    color: var(--faint);
   }
 
+  .chart-card {
+    margin-top: 7px;
+    border-radius: 10px;
+    background: var(--card);
+    border: 0.5px solid var(--card-edge);
+    padding: 8px 10px 7px;
+    position: relative;
+  }
+  .chart-card[hidden] { display: none; }
   .chart-wrap { margin-top: 2px; }
   .chart-wrap[hidden] { display: none; }
   .chart-plot {
     position: relative;
-    height: 138px;
-    padding-left: 44px;
+    height: 118px;
+    padding-left: 38px;
   }
   .chart-gridline {
     position: absolute;
-    left: 44px;
+    left: 38px;
     right: 0;
     border-top: 1px dashed var(--divider);
   }
   .chart-gridlabel {
     position: absolute;
-    left: -44px;
+    left: -38px;
     top: -7px;
-    width: 40px;
+    width: 34px;
     text-align: right;
-    font-size: 9.5px;
+    font-size: 9px;
     line-height: 14px;
     color: var(--faint);
     font-variant-numeric: tabular-nums;
@@ -1137,7 +988,7 @@
     display: flex;
     align-items: flex-end;
     justify-content: space-between;
-    gap: 4px;
+    gap: 3px;
     height: 100%;
   }
   .chart-col {
@@ -1149,8 +1000,8 @@
     justify-content: center;
   }
   .chart-stack {
-    width: 8px;
-    max-width: 8px;
+    width: 9px;
+    max-width: 9px;
     display: flex;
     flex-direction: column-reverse;
     min-height: 1px;
@@ -1158,22 +1009,19 @@
     overflow: hidden;
     transition: width 0.15s ease;
   }
-  .chart-col:hover .chart-stack { width: 10px; }
+  .chart-col:hover .chart-stack { width: 11px; }
   .chart-seg {
     width: 100%;
     min-height: 1px;
     transition: opacity 0.14s ease, filter 0.14s ease;
   }
-  .chart-seg.is-dim {
-    opacity: 0.22;
-    filter: grayscale(1);
-  }
+  .chart-seg.is-dim { opacity: 0.22; filter: grayscale(1); }
   .chart-xaxis {
     display: flex;
     justify-content: space-between;
-    gap: 4px;
-    padding-left: 34px;
-    margin-top: 5px;
+    gap: 3px;
+    padding-left: 30px;
+    margin-top: 4px;
   }
   .chart-xlabel {
     flex: 1 1 0;
@@ -1218,23 +1066,9 @@
     line-height: 1.55;
     white-space: nowrap;
   }
-  .tip-dot {
-    width: 7px;
-    height: 7px;
-    border-radius: 2px;
-    flex: none;
-  }
-  .tip-name {
-    flex: 1 1 auto;
-    min-width: 0;
-    overflow: hidden;
-    text-overflow: ellipsis;
-  }
-  .tip-value {
-    flex: none;
-    font-variant-numeric: tabular-nums;
-    opacity: 0.88;
-  }
+  .tip-dot { width: 7px; height: 7px; border-radius: 2px; flex: none; }
+  .tip-name { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+  .tip-value { flex: none; font-variant-numeric: tabular-nums; opacity: 0.88; }
   .tip-sub {
     margin-top: 2px;
     font-size: 10px;
@@ -1242,28 +1076,52 @@
     font-variant-numeric: tabular-nums;
   }
 
+  /* 排行榜图例（两列） */
   .chart-legend {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 4px 10px;
-    margin-top: 8px;
-    padding: 0 2px;
+    margin-top: 6px;
+    padding-top: 4px;
+    border-top: 0.5px solid var(--divider);
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 1px 10px;
   }
+  .chart-legend[hidden] { display: none; }
   .legend-chip {
-    display: inline-flex;
+    display: flex;
     align-items: center;
-    gap: 4px;
-    max-width: 100%;
-    font-size: 10.5px;
-    color: var(--muted);
+    gap: 6px;
+    width: 100%;
+    min-width: 0;
+    margin: 0;
+    padding: 3px 3px;
+    border: 0;
+    border-radius: 5px;
+    background: transparent;
+    color: var(--text);
+    font: inherit;
+    font-size: 11px;
+    text-align: left;
+    cursor: default;
+    outline: none;
     transition: opacity 0.14s ease;
+    -webkit-appearance: none;
+    appearance: none;
   }
+  .legend-chip:hover { background: var(--hover); }
   .legend-chip.is-dim { opacity: 0.34; }
-  .legend-dot {
-    width: 7px;
-    height: 7px;
-    border-radius: 2px;
+  .legend-dot { width: 7px; height: 7px; border-radius: 2px; flex: none; }
+  .legend-name {
+    flex: 1 1 auto;
+    min-width: 0;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .legend-value {
     flex: none;
+    color: var(--muted);
+    font-variant-numeric: tabular-nums;
+    font-size: 10.5px;
   }
   /* 品牌图标：与主窗口一致的单色 SVG，跟随面板文字色；固定宽高不收缩 */
   .brand-mark {
@@ -1302,54 +1160,97 @@
     height: 80%;
     object-fit: contain;
   }
-  /* 网关模型清单 / 映射目标下拉的模型行图标稍大，与 13px 文字对齐 */
+  /* 网关模型清单 / 映射目标下拉的模型行图标稍大，与 12px 文字对齐 */
   .picker-item .brand-mark,
   .mapping-option .brand-mark,
   .mapping-target .brand-mark {
     height: 14px;
     width: 14px;
   }
-  .legend-name {
-    max-width: 108px;
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
-  }
-  .legend-value {
-    color: var(--faint);
-    font-variant-numeric: tabular-nums;
-  }
+  .mapping-target-text .brand-mark { height: 13px; width: 13px; }
 
   .chart-empty {
-    padding: 26px 0 22px;
+    padding: 22px 0 18px;
     text-align: center;
     font-size: 11.5px;
     color: var(--faint);
   }
+  .chart-empty[hidden] { display: none; }
 
-  /* ---------- 订阅 ---------- */
-  .sub {
-    background: var(--card);
-    border: 0.5px solid var(--card-edge);
-    border-radius: 10px;
-    padding: 9px 10px 10px 11px;
-    margin-top: 7px;
-  }
-  .sub:first-child { margin-top: 0; }
-  .sub-head {
+  .subs-actions { display: inline-flex; align-items: center; gap: 2px; flex: none; }
+
+  /* ---------- 订阅（紧凑行） ---------- */
+  .sub-row {
     display: flex;
     align-items: center;
-    gap: 6px;
+    gap: 9px;
+    padding: 7px 10px;
+    min-height: 34px;
   }
+  .sub-row + .sub-row { border-top: 0.5px solid var(--divider); }
+  .sub-info { min-width: 0; flex: 1 1 auto; }
   .sub-title {
-    flex: 1 1 auto;
-    min-width: 0;
-    font-size: 12.5px;
+    font-size: 12px;
     font-weight: 600;
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
+    display: flex;
+    align-items: center;
+    gap: 6px;
   }
+  .sub-sub {
+    margin-top: 1px;
+    font-size: 10px;
+    color: var(--faint);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .sub-meters { flex: none; display: flex; gap: 10px; }
+  .sm { width: 72px; }
+  .sm-top {
+    display: flex;
+    justify-content: space-between;
+    gap: 6px;
+    font-size: 10px;
+    color: var(--muted);
+    font-variant-numeric: tabular-nums;
+  }
+  .sm-top b { color: var(--text); font-weight: 600; }
+  .sm-top b.warn { color: var(--warn); }
+  .sm-top b.bad { color: var(--bad); }
+  .track {
+    height: 4px;
+    border-radius: 999px;
+    background: var(--track);
+    margin-top: 4px;
+    overflow: hidden;
+  }
+  .fill {
+    height: 100%;
+    border-radius: 999px;
+    background: var(--good);
+    transition: width 0.35s cubic-bezier(0.22, 0.8, 0.3, 1);
+  }
+  .fill.warn { background: var(--warn); }
+  .fill.bad { background: var(--bad); }
+  .sub-note {
+    padding: 7px 10px;
+    font-size: 11px;
+    color: var(--muted);
+  }
+  .sub-note.sub-error { color: var(--bad); }
+  .sub-peak-pill {
+    flex: none;
+    padding: 1px 7px 2px;
+    border-radius: 999px;
+    font-size: 10px;
+    font-weight: 500;
+    white-space: nowrap;
+  }
+  .sub-peak-pill.peak { background: var(--warn-ring); color: var(--warn); }
+  .sub-peak-pill.offpeak { background: var(--good-ring); color: var(--good); }
   .sub-refresh {
     flex: none;
     display: grid;
@@ -1375,58 +1276,6 @@
   @media (prefers-reduced-motion: reduce) {
     .sub-refresh.busy svg { animation: none; opacity: 0.5; }
   }
-  .sub-email {
-    margin-top: 1px;
-    font-size: 11px;
-    color: var(--muted);
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
-  }
-  .sub-note {
-    margin-top: 6px;
-    font-size: 11.5px;
-    color: var(--muted);
-  }
-  .sub-note.sub-error { color: var(--bad); }
-  /* 余额型订阅（DeepSeek）：三行文字，不画进度条 */
-  .sub-lines {
-    margin-top: 6px;
-    display: flex;
-    flex-direction: column;
-    gap: 2px;
-    font-size: 11.5px;
-    color: var(--muted);
-    font-variant-numeric: tabular-nums;
-  }
-  .sub-line { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .sub-line .sub-peak { color: var(--warn); }
-  .sub-line .sub-offpeak { color: var(--good); }
-  .meter { margin-top: 9px; }
-  .meter-head {
-    display: flex;
-    justify-content: space-between;
-    gap: 12px;
-    font-size: 11px;
-    color: var(--muted);
-    font-variant-numeric: tabular-nums;
-  }
-  .meter-head .meter-left { color: var(--text); }
-  .track {
-    height: 5px;
-    border-radius: 999px;
-    background: var(--track);
-    margin-top: 5px;
-    overflow: hidden;
-  }
-  .fill {
-    height: 100%;
-    border-radius: 999px;
-    background: var(--good);
-    transition: width 0.35s cubic-bezier(0.22, 0.8, 0.3, 1);
-  }
-  .fill.warn { background: var(--warn); }
-  .fill.bad { background: var(--bad); }
   .empty {
     padding: 2px 2px 3px;
     font-size: 11.5px;
@@ -1516,61 +1365,68 @@
           <span class="dot" id="dot"></span>
           <span class="status-text" id="status-text"></span>
         </div>
-        <button class="text-button" type="button" data-action="restart-gateway"></button>
-      </div>
-
-      <div class="scope-row" id="scope-row" hidden>
-        <div class="scope" id="scope">
-          <button type="button" data-scope="session"></button>
-          <button type="button" data-scope="today"></button>
-          <button type="button" data-scope="month"></button>
-          <button type="button" data-scope="total"></button>
+        <div class="status-right">
+          <span class="tps-pill idle" id="tps-pill" title=""></span>
+          <button class="text-button" type="button" data-action="restart-gateway"></button>
         </div>
       </div>
 
-      <div class="stats" id="stats" hidden></div>
+      <div class="g-head" id="stats-head" hidden>
+        <span id="stats-title"></span>
+        <span class="g-note" id="stats-note"></span>
+      </div>
+      <div class="group" id="stats-group" hidden>
+        <div class="today-grid" id="stats"></div>
+      </div>
 
-      <div class="section" id="mode-section">
-        <div class="mode-head">
-          <span class="section-head" id="mode-title"></span>
-          <div class="segment" id="mode-segment">
-            <button type="button" data-mode="direct"></button>
-            <button type="button" data-mode="mapping"></button>
-          </div>
-        </div>
-
-        <div id="direct-pane">
-          <button type="button" class="model-summary" id="model-summary">
-            <span class="model-summary-text" id="model-summary-text"></span>
-            <span class="chev" aria-hidden="true">›</span>
-          </button>
-          <div class="picker" id="model-picker" hidden>
-            <input type="text" class="picker-search" id="model-search" spellcheck="false" autocomplete="off" />
-            <div class="picker-list" id="model-list"></div>
-          </div>
-        </div>
-
-        <div id="mapping-pane" hidden>
-          <div id="mapping-list"></div>
-          <div class="mapping-foot">
-            <button type="button" class="add-mapping" id="add-mapping"></button>
-            <span class="mapping-count" id="mapping-count"></span>
-          </div>
+      <div class="g-head" id="mode-head">
+        <span id="mode-title"></span>
+        <div class="segment" id="mode-segment">
+          <button type="button" data-mode="direct"></button>
+          <button type="button" data-mode="mapping"></button>
         </div>
       </div>
 
-      <div class="section" id="category-section" hidden>
-        <div class="section-head"><span id="category-title"></span></div>
-        <div class="category-tags" id="categories"></div>
+      <div class="group" id="direct-pane">
+        <button type="button" class="model-summary" id="model-summary">
+          <span class="model-summary-text" id="model-summary-text"></span>
+          <span class="chev" aria-hidden="true">›</span>
+        </button>
+        <div class="picker" id="model-picker" hidden>
+          <input type="text" class="picker-search" id="model-search" spellcheck="false" autocomplete="off" />
+          <div class="picker-list" id="model-list"></div>
+        </div>
+      </div>
+
+      <div class="group" id="mapping-pane" hidden>
+        <div id="mapping-list"></div>
+        <div class="mapping-foot">
+          <button type="button" class="add-mapping" id="add-mapping"></button>
+          <span class="mapping-count" id="mapping-count"></span>
+        </div>
+      </div>
+
+      <div class="g-head" id="category-section" hidden>
+        <span id="category-title"></span>
+        <span class="g-note" id="category-count"></span>
+      </div>
+      <div class="group" id="category-group" hidden>
+        <div class="category-wrap">
+          <div class="category-tags" id="categories"></div>
+        </div>
       </div>
     </div>
 
     <!-- ==================== 用量 ==================== -->
     <div class="pane" id="usage-pane" hidden>
       <div class="usage-head">
-        <span class="section-head" id="usage-title">
-          <span id="usage-title-text"></span><span class="usage-range" id="usage-range"></span>
-        </span>
+        <div class="usage-head-main">
+          <div class="u-total-label">
+            <span id="usage-title-text"></span>
+            <span class="usage-range" id="usage-range"></span>
+          </div>
+          <div class="u-total"><span id="usage-total-value">—</span><span class="u-avg" id="usage-avg"></span></div>
+        </div>
         <div class="segment" id="usage-dim">
           <button type="button" data-dim="model"></button>
           <button type="button" data-dim="agent"></button>
@@ -1578,55 +1434,35 @@
       </div>
 
       <div class="chart-empty" id="chart-empty" hidden></div>
-      <div class="chart-wrap" id="chart-wrap">
-        <div class="chart-plot" id="chart-plot">
-          <div id="chart-grid"></div>
-          <div class="chart-cols" id="chart-cols"></div>
-          <div class="chart-tip" id="chart-tip" hidden></div>
+      <div class="chart-card" id="chart-card">
+        <div class="chart-wrap" id="chart-wrap">
+          <div class="chart-plot" id="chart-plot">
+            <div id="chart-grid"></div>
+            <div class="chart-cols" id="chart-cols"></div>
+            <div class="chart-tip" id="chart-tip" hidden></div>
+          </div>
+          <div class="chart-xaxis" id="chart-xaxis"></div>
         </div>
-        <div class="chart-xaxis" id="chart-xaxis"></div>
+        <div class="chart-legend" id="chart-legend"></div>
       </div>
-      <div class="chart-legend" id="chart-legend"></div>
 
-      <div class="section" id="subs-section" hidden>
-        <div class="section-head"><span id="subs-title"></span></div>
+      <div class="g-head" id="subs-section" hidden>
+        <span id="subs-title"></span>
+        <span class="subs-actions">
+          <button type="button" class="text-button" id="subs-manage"></button>
+          <button type="button" class="sub-refresh" id="subs-refresh" title=""></button>
+        </span>
+      </div>
+      <div class="group" id="subs-group" hidden>
         <div id="subs"></div>
       </div>
     </div>
   </div>
 
   <div class="footer">
-    <button type="button" data-action="shrink" id="shrink-button"></button>
     <button type="button" data-action="show-main"></button>
     <button type="button" data-action="show-hotkey-setting" id="hotkey-setting-button" hidden></button>
     <button type="button" data-action="quit"></button>
-  </div>
-
-  <div class="mini" id="mini">
-    <div class="mini-inner" id="mini-inner">
-      <div class="mini-usage">
-        <span class="mini-label" id="mini-usage-label"></span>
-        <span class="mini-tokens" id="mini-tokens">—</span>
-      </div>
-      <div class="mini-usage mini-rate">
-        <span class="mini-label" id="mini-rate-label"></span>
-        <span class="mini-tokens" id="mini-rate">—</span>
-      </div>
-      <div class="mini-ring-slot" data-mini-ring hidden></div>
-      <div class="mini-ring-slot" data-mini-ring hidden></div>
-    </div>
-    <div class="mini-actions">
-      <button type="button" class="mini-action" id="mini-expand" data-no-drag>
-        <svg viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.4"
-          stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-          <path d="M7 1.5h3.5V5" /><path d="M5 7 10.5 1.5" />
-          <path d="M5 10.5H1.5V7" /><path d="M7 5 1.5 10.5" />
-        </svg>
-      </button>
-      <button type="button" class="mini-action" id="mini-close" data-no-drag>
-        <span aria-hidden="true">×</span>
-      </button>
-    </div>
   </div>
 
   <div class="toast" id="toast" hidden></div>
@@ -1640,16 +1476,6 @@
   const panel = $('panel')
   const panelHead = $('panel-head')
   const panelClose = $('panel-close')
-  const miniEl = $('mini')
-  const miniInner = $('mini-inner')
-  const miniUsageLabel = $('mini-usage-label')
-  const miniTokens = $('mini-tokens')
-  const miniRateLabel = $('mini-rate-label')
-  const miniRate = $('mini-rate')
-  // 余量圆环一块一颗：贴边单列时每块各自占一行，不再并排挤在同一行
-  const miniRingSlots = Array.from(document.querySelectorAll('[data-mini-ring]'))
-  const miniClose = $('mini-close')
-  const miniExpand = $('mini-expand')
   const tabs = $('tabs')
   const tabButtons = Array.from(tabs.querySelectorAll('[data-tab]'))
   const offlineNote = $('offline-note')
@@ -1657,10 +1483,13 @@
   const usagePane = $('usage-pane')
   const dotEl = $('dot')
   const statusEl = $('status-text')
-  const scopeRow = $('scope-row')
-  const scopeEl = $('scope')
+  const tpsPill = $('tps-pill')
+  const statsHead = $('stats-head')
+  const statsTitle = $('stats-title')
+  const statsNote = $('stats-note')
+  const statsGroup = $('stats-group')
   const statsEl = $('stats')
-  const modeSection = $('mode-section')
+  const modeHead = $('mode-head')
   const modeTitle = $('mode-title')
   const modeSegment = $('mode-segment')
   const modeButtons = Array.from(modeSegment.querySelectorAll('[data-mode]'))
@@ -1675,13 +1504,18 @@
   const addMappingButton = $('add-mapping')
   const mappingCount = $('mapping-count')
   const categorySection = $('category-section')
+  const categoryGroup = $('category-group')
   const categoryTitle = $('category-title')
+  const categoryCount = $('category-count')
   const categoriesEl = $('categories')
   const usageTitleText = $('usage-title-text')
   const usageRange = $('usage-range')
+  const usageTotalValue = $('usage-total-value')
+  const usageAvg = $('usage-avg')
   const usageDimEl = $('usage-dim')
   const usageDimButtons = Array.from(usageDimEl.querySelectorAll('[data-dim]'))
   const chartEmpty = $('chart-empty')
+  const chartCard = $('chart-card')
   const chartWrap = $('chart-wrap')
   const chartPlot = $('chart-plot')
   const chartGrid = $('chart-grid')
@@ -1691,11 +1525,13 @@
   const chartTip = $('chart-tip')
   const subsSection = $('subs-section')
   const subsTitle = $('subs-title')
+  const subsGroup = $('subs-group')
   const subsEl = $('subs')
+  const subsManage = $('subs-manage')
+  const subsRefresh = $('subs-refresh')
   const toastEl = $('toast')
   const restartButton = document.querySelector('[data-action="restart-gateway"]')
   const footerButtons = Array.from(document.querySelectorAll('.footer [data-action]'))
-  const scopeButtons = Array.from(scopeEl.querySelectorAll('[data-scope]'))
 
   // 两个发行版只通过 ccPanelAdapter 分叉；每次调用重新读取，桌面端重启 sidecar 后全局会刷新。
   const adapter = () => window.ccPanelAdapter || {}
@@ -1721,7 +1557,6 @@
   // 品牌图标：markKey 是 preload 解析出的 logo id，logos 是同一次响应附带的 SVG 子集。
   // body 只来自 preload 运行时缓存的模型目录（生成期已过滤脚本 / 位图 / 硬编码颜色），
   // 颜色统一 currentColor，暗色下跟随面板文字色；没有图标时返回空串，不出占位块。
-  // 宽度固定、不参与 flex 收缩，避免窄面板把图标压扁；名字仍可省略。
   function brandMarkHtml(markKey, logos, name) {
     if (!markKey) return ''
     const mark = logos && logos[markKey]
@@ -1811,10 +1646,14 @@
     const value = Math.round((Number(part || 0) * 1000) / total) / 10
     return (Number.isInteger(value) ? String(value) : value.toFixed(1)) + '%'
   }
-  const toneOf = (percent) => (percent <= 10 ? 'bad' : percent <= 30 ? 'warn' : 'good')
   const clampPct = (n) => Math.max(0, Math.min(100, Number(n) || 0))
   const requestsOf = (stats) => Number((stats && stats.requests) || 0)
   const delay = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
+
+  // 剩余额度阈值：与主窗口一致（<=30 橙，<=10 红）
+  const toneOf = (percent) => (percent <= 10 ? 'bad' : percent <= 30 ? 'warn' : 'good')
+  // 成功率着色：低于 85% 琥珀，低于 60% 红
+  const successTone = (percent) => (percent < 60 ? 'bad' : percent < 85 ? 'warn' : '')
 
   // ---------- 状态 ----------
   let lastStatus = {}
@@ -1826,17 +1665,8 @@
   let restarting = false
   // sidecar 掉线后，迟到的刷新结果不能再把订阅区画回来
   let offline = false
-  // 统计口径：本次来自 preload 内存（getAutoRouteStatus.stats），
-  // 今日 / 本月 / 累积来自按本地日期落库的 history
-  let scope = 'today'
-  let scopeTouched = false
 
   let activeTab = 'gateway'
-  // 'panel' = 完整面板；'mini' = 只显示本次用量与订阅余量的小浮窗。
-  // 桌面版的小浮窗是独立窗口，Rust 创建时注入 __CC_START_MODE__。
-  let mode = window.__CC_START_MODE__ === 'mini' ? 'mini' : 'panel'
-  let miniTimer = 0
-  if (mode === 'mini') document.documentElement.classList.add('cc-mini')
 
   // 网关配置：供应商 → 模型清单（不含 apiKey），只在托盘里做选择
   let routeOptions = []
@@ -1848,15 +1678,16 @@
   let modelPickerOpen = false
   let modelSearchText = ''
   let expandedProviders = new Set()
-  let openTarget = '' // `${映射行下标}:${模型槽位}`；空串表示没有展开的选择器
+  // 展开编辑中的映射行：行下标，-1 表示全部收起
+  let openMappingIndex = -1
+  // 展开的目标选择器：`${行下标}:${模型槽位}`；空串表示没有展开
+  let openTarget = ''
   let targetSearchText = ''
 
   // 用量柱状图
   const CHART_DAYS = 14
   const MAX_CATEGORIES = 8
   // 与主窗口统计页同一套配色（细柱 + 低饱和色，暗色下也够区分）。
-  // 取主窗口 PALETTE 的前 8 个：托盘图表更窄，8 个分类已经够用，
-  // 超出 MAX_CATEGORIES 的才合并成灰色「其他」。
   const PALETTE = ['#6366f1', '#14b8a6', '#f59e0b', '#ec4899', '#0ea5e9', '#8b5cf6', '#84cc16', '#ef4444']
   const OTHER_COLOR = '#94a3b8'
   const OTHER_KEY = '__other'
@@ -1864,8 +1695,12 @@
     claude: 'Claude Code',
     opencode: 'OpenCode',
     pi: 'Pi Agent',
+    omp: 'omp',
+    codex: 'Codex',
     minimax: 'MiniMax Code',
     kimi: 'Kimi Code',
+    qoder: 'Qoder',
+    hermes: 'Hermes',
     dsh: 'DSH',
     zcode: 'ZCode',
     grok: 'Grok Build',
@@ -1873,8 +1708,6 @@
     commandcode: 'Command Code',
   }
   // Agent 图标与主窗口同源：public/ 下的彩色 SVG，随页面同级部署（dist/ 与 dist-app/ 根目录）。
-  // 模型图标来自 preload 的 logos 字典（单色 currentColor），Agent 图标是成品图形，
-  // 因此用 <img> + 白色圆角底板复刻主窗口 AgentIcon 的观感，不跟面板文字色变化。
   const AGENT_ICONS = {
     claude: 'icon-claude.svg',
     opencode: 'icon-opencode.svg',
@@ -1894,7 +1727,7 @@
   const agentIconOf = (key) => (usageDimension === 'agent' ? AGENT_ICONS[key] || '' : '')
   let usageDays = []
   let usageDimension = 'model'
-  let chartData = null // renderUsage 缓存的当前维度数据，供 hover 读取
+  let chartData = null
   let focusCategory = ''
   let focusDay = ''
 
@@ -1921,19 +1754,22 @@
       button.textContent = dimLabels[button.dataset.dim] || ''
       button.classList.toggle('on', button.dataset.dim === usageDimension)
     }
-    usageTitleText.textContent = t('tokenUsage')
-    usageRange.textContent = ''
-    modelSearch.placeholder = t('searchModels')
+    statsTitle.textContent = t('todayStats')
+    statsNote.textContent = t('todaySince')
+    tpsPill.title = t('outputTps')
+    usageTitleText.textContent = t('usageTotalLabel')
+    chartEmpty.textContent = t('usageEmpty')
     categoryTitle.textContent = t('skillCategory')
     subsTitle.textContent = t('subscription')
-    addMappingButton.textContent = t('addMapping')
-    chartEmpty.textContent = t('usageEmpty')
+    subsManage.textContent = t('manage') + ' ›'
+    subsManage.title = t('manageSubs')
+    addMappingButton.textContent = '+ ' + t('addMapping')
+    modelSearch.placeholder = t('searchModels')
     offlineNote.textContent = t('localServiceOffline')
     if (panelClose) {
       panelClose.title = t('close')
       panelClose.setAttribute('aria-label', t('close'))
     }
-    renderMini()
   }
 
   function setStatus(text, tone) {
@@ -1944,7 +1780,6 @@
   function renderActionLabels() {
     const capabilities = adapter().capabilities || {}
     const labels = {
-      shrink: t('shrink'),
       'show-main': t('showWindow'),
       'show-hotkey-setting': t('setHotkey'),
       'restart-gateway': t('restartGateway'),
@@ -1957,31 +1792,23 @@
     if (hotkeyButton) hotkeyButton.hidden = !capabilities.hotkeySetting
   }
 
-  function renderScopeLabels() {
-    const labels = {
-      session: t('statScopeSession'),
-      today: t('statScopeToday'),
-      month: t('statScopeMonth'),
-      total: t('statScopeTotal'),
-    }
-    for (const button of scopeButtons) {
-      button.textContent = labels[button.dataset.scope] || ''
-      button.classList.toggle('on', button.dataset.scope === scope)
-    }
-  }
-
   // ---------- 渲染：Skill 分类 ----------
   // 分类：标签按钮，可多选；点一下把该分类加入 / 移出生效并集。
-  // 一个都没选 = 不限制（手动控制），所有标签都不高亮。
+  // 一个都没选 = 不限制（手动控制），所有标签都不高亮。全量平铺，不做横向滚动或弹窗。
   function renderCategories() {
     const list = Array.isArray(lastCategories && lastCategories.categories) ? lastCategories.categories : []
     const activeIds = Array.isArray(lastCategories && lastCategories.activeIds) ? lastCategories.activeIds : []
     const active = new Set(activeIds)
-    categorySection.hidden = list.length === 0
-    if (!list.length) {
+    const visible = list.length > 0
+    categorySection.hidden = !visible
+    categoryGroup.hidden = !visible
+    if (!visible) {
       categoriesEl.innerHTML = ''
       return
     }
+    categoryCount.textContent = activeIds.length
+      ? t('skillCategorySelected', { count: activeIds.length })
+      : t('skillCategoryNone')
     categoriesEl.innerHTML = list.map((category) => {
       const id = String(category.id || '')
       const on = active.has(id)
@@ -2023,46 +1850,75 @@
     return { categories: list, activeIds, enabled: !!(data && data.enabled && activeIds.length) }
   }
 
-  // ---------- 渲染：统计 ----------
-  const scopeStats = () => {
-    const history = lastStatus.history || {}
-    if (scope === 'session') return lastStatus.stats || {}
-    if (scope === 'month') return history.month || {}
-    if (scope === 'total') return history.total || {}
-    return history.today || {}
+  // ---------- 渲染：今日统计（固定今日口径） ----------
+  function renderTps(stats) {
+    const outputTps = Math.round(Number((stats && stats.outputTps) || 0))
+    const live = lastStatus && lastStatus.running && outputTps > 0
+    tpsPill.className = 'tps-pill' + (live ? '' : ' idle')
+    tpsPill.innerHTML = esc(String(outputTps)) + '<small>tps</small>'
   }
 
   function renderStats(visible) {
-    statsEl.hidden = !visible
-    scopeRow.hidden = !visible
+    statsHead.hidden = !visible
+    statsGroup.hidden = !visible
     if (!visible) {
       statsEl.innerHTML = ''
+      renderTps(null)
       return
     }
-    renderScopeLabels()
-    const stats = scopeStats()
+    const history = lastStatus.history || {}
+    const stats = history.today || {}
     const requests = requestsOf(stats)
     const successes = Number(stats.successes || 0)
     const prompt = Number(stats.promptTokens || 0)
     const cached = Number(stats.cachedTokens || 0)
     const output = Number(stats.outputTokens || 0)
-    // 实时 TPS 取本次运行的在途流式速率，和网关页一样不随「本次 / 今日 / 本月 / 累积」切换。
-    const outputTps = Math.round(Number((lastStatus.stats && lastStatus.stats.outputTps) || 0))
-    const cards = [
-      [t('requests'), fmtInt(requests)],
-      [t('successRate'), fmtPct(successes, requests)],
-      [t('outputTps'), outputTps + ' tps'],
-      [t('tokens'), fmtTokens(prompt + output)],
-      [t('cacheHitRate'), fmtPct(cached, prompt)],
+    const successPct = requests ? (successes * 100) / requests : null
+    const cachePct = prompt ? (cached * 100) / prompt : null
+    const successToneClass = successPct === null ? '' : successTone(successPct)
+    const successText = fmtPct(successes, requests)
+    const cacheText = fmtPct(cached, prompt)
+    const cells = [
+      {
+        label: t('tokens'),
+        value: fmtTokens(prompt + output),
+        cls: '',
+        bar: '',
+      },
+      {
+        label: t('requests'),
+        value: fmtInt(requests),
+        cls: '',
+        bar: '',
+      },
+      {
+        label: t('successRate'),
+        value: successText,
+        cls: successToneClass,
+        bar: successPct === null ? '' : miniBarHtml(clampPct(successPct), successToneClass === 'bad' ? 'var(--bad)' : successToneClass === 'warn' ? 'var(--warn)' : 'var(--good)'),
+      },
+      {
+        label: t('cacheHitRate'),
+        value: cacheText,
+        cls: '',
+        bar: cachePct === null ? '' : miniBarHtml(clampPct(cachePct), 'var(--good)'),
+      },
     ]
-    statsEl.innerHTML = cards.map(([label, value]) => (
-      '<div class="stat"><div class="stat-label">' + esc(label) + '</div>' +
-      '<div class="stat-value">' + esc(value) + '</div></div>'
+    statsEl.innerHTML = cells.map((cell) => (
+      '<div class="tg-cell">' +
+        '<div class="tg-label">' + esc(cell.label) + '</div>' +
+        '<div class="tg-val' + (cell.cls ? ' ' + cell.cls : '') + '">' + esc(cell.value) + cell.bar + '</div>' +
+      '</div>'
     )).join('')
+    renderTps(lastStatus.stats || {})
+  }
+
+  function miniBarHtml(percent, color) {
+    return '<span class="mini-bar"><span style="width:' + percent + '%;background:' + color + '"></span></span>'
   }
 
   // ---------- 配置写入 ----------
-  // 连续点击模型 / 快速改映射时排队落库，避免多个读改写交错导致后一次改动被前一次覆盖
+  // 连续点击模型 / 快速改映射时排队落库，避免多个读改写交错后一次改动被前一次覆盖
   let configWriteChain = Promise.resolve()
   function writeConfig(patch) {
     const run = configWriteChain.then(() => rpc('writeAutoRouteConfig', [patch]))
@@ -2275,6 +2131,8 @@
     )
   }
 
+  // 收起态：单行流式展示「别名 → 图标 目标 ›」；展开态在行内编辑别名、策略与多模型。
+  // 别名不再是固定宽度输入框，按内容宽度显示（最多 46%，超出才省略）。
   function renderMappings() {
     const mappings = Array.isArray(lastConfig.mappings) ? lastConfig.mappings : []
     const hasMulti = mappings.some((m) => mappingTargets(m).length > 1)
@@ -2291,31 +2149,29 @@
     const query = targetSearchText.trim().toLowerCase()
     mappingList.innerHTML = mappings.map((mapping, index) => {
       const targets = mappingTargets(mapping)
-      if (targets.length === 1) {
-        const target = targets[0]
-        const label = targetLabel(target)
-        const openKey = index + ':0'
-        let html = (
-          '<div class="mapping-row is-single">' +
-            '<input class="mapping-alias" type="text" spellcheck="false" autocomplete="off"' +
-              ' data-alias="' + index + '" value="' + esc(mapping.alias || '') + '"' +
-              ' placeholder="' + esc(t('mappingAlias')) + '" />' +
-            '<button class="mapping-target' + (label ? ' has-value' : '') + '" type="button"' +
-              ' data-target="' + index + '" data-slot="0"' +
-              (label ? ' title="' + esc(target.provider + ' / ' + target.modelId) + '"' : '') + '>' +
-              (label ? targetMarkHtml(target) : '') +
-              '<span class="mapping-target-name">' + esc(label || t('selectTarget')) + '</span>' +
-              '<span class="chev" aria-hidden="true">›</span>' +
-            '</button>' +
-            '<button class="mapping-add-model" type="button" data-add-model="' + index + '"' +
-              ' title="' + esc(t('addMappingModel')) + '" aria-label="' + esc(t('addMappingModel')) + '">+</button>' +
-            '<button class="mapping-del" type="button" data-del="' + index + '"' +
-              ' title="' + esc(t('removeMapping')) + '" aria-label="' + esc(t('removeMapping')) + '">×</button>' +
-          '</div>'
-        )
-        if (openTarget === openKey) html += targetPickerHtml(target, index, 0, query)
-        return html
-      }
+      const isOpen = openMappingIndex === index
+      const first = targets[0] || { provider: '', modelId: '' }
+      const firstLabel = targetLabel(first)
+      const alias = String(mapping.alias || '')
+      const summary = (
+        '<button class="mapping-summary' + (isOpen ? ' open' : '') + '" type="button"' +
+          ' data-mapping-toggle="' + index + '">' +
+          '<span class="mapping-alias-text' + (alias ? '' : ' empty') + '" title="' + esc(alias || t('mappingAlias')) + '">' +
+            esc(alias || t('mappingAlias')) +
+          '</span>' +
+          '<span class="mapping-arrow" aria-hidden="true">→</span>' +
+          '<span class="mapping-target-text' + (firstLabel ? ' has-value' : '') + '">' +
+            (firstLabel ? targetMarkHtml(first) : '') +
+            '<span class="mapping-target-name">' + esc(firstLabel || t('selectTarget')) + '</span>' +
+          '</span>' +
+          (targets.length > 1
+            ? '<span class="mapping-badge">+' + (targets.length - 1) + '</span>'
+            : '') +
+          '<span class="mapping-chev" aria-hidden="true">›</span>' +
+        '</button>'
+      )
+      if (!isOpen) return '<div class="mapping-row">' + summary + '</div>'
+
       const strategy = mappingStrategy(mapping)
       const strategyOptions = MAPPING_STRATEGIES.map((value) => (
         '<option value="' + value + '"' + (value === strategy ? ' selected' : '') + '>' +
@@ -2344,13 +2200,13 @@
         return html
       }).join('')
       const addModel = targets.length < 5
-        ? '<button class="add-mapping-model" type="button" data-add-model="' + index + '">' + esc(t('addMappingModel')) + '</button>'
+        ? '<button class="add-mapping-model" type="button" data-add-model="' + index + '">+ ' + esc(t('addMappingModel')) + '</button>'
         : ''
-      return (
-        '<div class="mapping-row">' +
+      const editor = (
+        '<div class="mapping-editor">' +
           '<div class="mapping-row-head">' +
             '<input class="mapping-alias" type="text" spellcheck="false" autocomplete="off"' +
-              ' data-alias="' + index + '" value="' + esc(mapping.alias || '') + '"' +
+              ' data-alias="' + index + '" value="' + esc(alias) + '"' +
               ' placeholder="' + esc(t('mappingAlias')) + '" />' +
             '<span class="mapping-strategy-wrap">' +
               '<select class="mapping-strategy" data-strategy="' + index + '">' + strategyOptions + '</select>' +
@@ -2362,6 +2218,7 @@
           '<div class="mapping-models">' + modelsHtml + addModel + '</div>' +
         '</div>'
       )
+      return '<div class="mapping-row">' + summary + editor + '</div>'
     }).join('')
     syncMappingActive()
   }
@@ -2449,6 +2306,7 @@
   function addMapping() {
     const mappings = Array.isArray(lastConfig.mappings) ? [...lastConfig.mappings] : []
     if (mappings.length >= 10) return
+    openMappingIndex = mappings.length
     openTarget = mappings.length + ':0'
     targetSearchText = ''
     saveMappings([...mappings, {
@@ -2473,6 +2331,7 @@
 
   function removeMapping(index) {
     const mappings = (lastConfig.mappings || []).filter((_, i) => i !== index)
+    openMappingIndex = -1
     openTarget = ''
     saveMappings(mappings)
   }
@@ -2512,6 +2371,7 @@
       return { ...m, models: [...targets, { provider: '', modelId: '' }] }
     })
     const target = mappings[index]
+    openMappingIndex = index
     openTarget = index + ':' + (mappingTargets(target).length - 1)
     targetSearchText = ''
     const ok = await saveMappings(mappings)
@@ -2668,6 +2528,8 @@
       categories,
       columns,
       ticks: [1, 2, 3].map((i) => ({ value: (top / 3) * i, pct: (i / 3) * 100 })),
+      grandTotal: columns.reduce((sum, col) => sum + col.total, 0),
+      maxTotal,
     }
   }
 
@@ -2686,6 +2548,7 @@
     const data = buildChartData()
     chartData = data
     chartEmpty.hidden = !!data
+    chartCard.hidden = !data
     chartWrap.hidden = !data
     chartLegend.hidden = !data
     chartTip.hidden = true
@@ -2696,11 +2559,15 @@
       chartCols.innerHTML = ''
       chartXAxis.innerHTML = ''
       chartLegend.innerHTML = ''
+      usageTotalValue.textContent = '—'
+      usageAvg.textContent = ''
       return
     }
 
     // 数据可能不是截至今天（托盘只读已落库的统计），用实际日期区间比「近 14 天」更准确
-    usageRange.textContent = shortDate(data.columns[0].date) + ' – ' + shortDate(data.columns[data.columns.length - 1].date)
+    usageRange.textContent = '（' + shortDate(data.columns[0].date) + ' – ' + shortDate(data.columns[data.columns.length - 1].date) + '）'
+    usageTotalValue.textContent = fmtTokens(data.grandTotal)
+    usageAvg.textContent = t('usageDailyAvg', { value: fmtTokens(data.grandTotal / data.columns.length) })
 
     chartGrid.innerHTML = data.ticks.map((tick) => (
       '<div class="chart-gridline" style="bottom:' + tick.pct + '%">' +
@@ -2731,14 +2598,15 @@
     }).join('')
 
     chartLegend.innerHTML = data.categories.map((cat) => (
-      '<span class="legend-chip" data-cat="' + esc(cat.key) + '">' +
+      '<button class="legend-chip" type="button" data-cat="' + esc(cat.key) + '"' +
+        ' title="' + esc(cat.label + ' · ' + fmtTokens(cat.tokens)) + '">' +
         '<span class="legend-dot" style="background:' + cat.color + '"></span>' +
         (cat.agentIcon
           ? agentMarkHtml(cat.agentIcon, cat.label)
           : (cat.markKey ? brandMarkHtml(cat.markKey, usageLogos, cat.label) : '')) +
-        '<span class="legend-name" title="' + esc(cat.label) + '">' + esc(cat.label) + '</span>' +
-        '<span class="legend-value">' + esc(fmtTokens(cat.tokens)) + '</span>' +
-      '</span>'
+        '<span class="legend-name">' + esc(cat.label) + '</span>' +
+        '<span class="legend-value">' + esc(fmtPct(cat.tokens, data.grandTotal)) + '</span>' +
+      '</button>'
     )).join('')
     bindLegend()
   }
@@ -2812,13 +2680,13 @@
   function onChartMove(event) {
     if (!chartData) return
     const columnEl = event.target.closest ? event.target.closest('.chart-col') : null
-    if (!columnEl) return // 柱间 4px 缝隙：保持上一帧，避免移动时闪烁
+    if (!columnEl) return // 柱间 3px 缝隙：保持上一帧，避免移动时闪烁
     const column = chartData.columns.find((col) => col.date === columnEl.dataset.day)
     if (!column || !column.segments.length) {
       hideChartTip()
       return
     }
-    // 用指针的纵向位置在柱子里找所属分段：柱宽只有 8px，靠元素命中太挑手感
+    // 用指针的纵向位置在柱子里找所属分段：柱宽只有 9px，靠元素命中太挑手感
     let categoryKey = ''
     const stackEl = columnEl.querySelector('.chart-stack')
     if (stackEl) {
@@ -2846,7 +2714,7 @@
     positionChartTip(event, columnEl)
   }
 
-  // 图例悬停也聚焦同一颜色，鼠标离开恢复
+  // 排行榜图例：悬停/点击聚焦同一颜色，再次点击取消
   function bindLegend() {
     for (const chip of chartLegend.querySelectorAll('.legend-chip')) {
       chip.addEventListener('mouseenter', () => {
@@ -2857,10 +2725,14 @@
         focusCategory = ''
         applyChartFocus()
       })
+      chip.addEventListener('click', () => {
+        focusCategory = focusCategory === chip.dataset.cat ? '' : (chip.dataset.cat || '')
+        applyChartFocus()
+      })
     }
   }
 
-  // ---------- 渲染：订阅 ----------
+  // ---------- 渲染：订阅（紧凑行） ----------
   const REFRESH_ICON =
     '<svg viewBox="0 0 16 16" width="12" height="12" fill="none" stroke="currentColor" ' +
     'stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
@@ -2870,217 +2742,90 @@
   const subBusy = new Set()
   const subFailed = new Set()
 
+  function subWindowLabel(win) {
+    const key = String((win && win.key) || '')
+    if (key === 'session') return t('subWindowSession')
+    if (key === 'week') return t('subWindowWeek')
+    if (key === 'month') return t('subWindowMonth')
+    return String((win && win.label) || key)
+  }
+
   function renderSubs(list) {
     if (offline) return
     subsSection.hidden = false
+    subsGroup.hidden = false
     subsTitle.textContent = t('subscription')
+    subsRefresh.title = t('refreshSub')
+    subsRefresh.setAttribute('aria-label', t('refreshSub'))
+    subsRefresh.innerHTML = REFRESH_ICON
     if (!list || !list.length) {
-      subsEl.innerHTML = '<div class="empty">' + esc(t('subscriptionEmpty')) + '</div>'
+      subsEl.innerHTML = '<div class="sub-note">' + esc(t('subscriptionEmpty')) + '</div>'
       return
     }
     subsEl.innerHTML = list.map((sub) => {
       const id = sub && sub.id ? String(sub.id) : ''
       const busy = id && subBusy.has(id)
+      const title = esc(sub && sub.title)
+      const email = sub && sub.email ? '<div class="sub-sub">' + esc(sub.email) + '</div>' : ''
       const refresh = id
         ? '<button class="sub-refresh' + (busy ? ' busy' : '') + '" type="button"' +
           ' data-refresh="' + esc(id) + '"' + (busy ? ' disabled' : '') +
           ' title="' + esc(t('refreshSub')) + '" aria-label="' + esc(t('refreshSub')) + '">' +
           REFRESH_ICON + '</button>'
         : ''
-      const title = esc(sub && sub.title)
-      const email = sub && sub.email
-        ? '<div class="sub-email">' + esc(sub.email) + '</div>'
-        : ''
       let body = ''
+      let meters = ''
+      let pill = ''
       if (sub && sub.billing === 'balance') {
-        // 余额型：三行文字（余额 / 今日 / 峰谷）。没有平台登录态时只剩余额与时段两行，不显示假数字
         const money = (entry) => {
           if (!entry || typeof entry.amount !== 'number') return ''
           return (entry.currency === 'CNY' ? '¥' : entry.currency + ' ') + entry.amount.toFixed(2)
         }
-        const peakText = sub.peak && sub.peak.isPeak ? t('subPeak') : t('subOffPeak')
-        const rows = []
-        if (sub.balance) rows.push(esc(t('subBalance', { amount: money(sub.balance) })))
-        if (sub.today) rows.push(esc(t('subToday', { amount: money(sub.today) })))
-        else if (sub.balance) rows.push(esc(t('subPlatformMissing')))
-        rows.push('<span class="' + (sub.peak && sub.peak.isPeak ? 'sub-peak' : 'sub-offpeak') + '">' + esc(peakText) + '</span>')
-        body = '<div class="sub-lines">' + rows.map((row) => '<div class="sub-line">' + row + '</div>').join('') + '</div>'
+        const parts = []
+        if (sub.balance) parts.push(esc(t('subBalance', { amount: money(sub.balance) })))
+        if (sub.today) parts.push(esc(t('subToday', { amount: money(sub.today) })))
+        else if (sub.balance) parts.push(esc(t('subPlatformMissing')))
+        if (parts.length) body = '<div class="sub-sub">' + parts.join(' · ') + '</div>'
+        const isPeak = !!(sub.peak && sub.peak.isPeak)
+        pill = '<span class="sub-peak-pill ' + (isPeak ? 'peak' : 'offpeak') + '">' +
+          esc(isPeak ? t('subPeak') : t('subOffPeak')) + '</span>'
       } else if (sub && sub.state === 'ok' && Array.isArray(sub.windows) && sub.windows.length) {
-        body = sub.windows.map((w) => {
+        meters = '<div class="sub-meters">' + sub.windows.map((w) => {
           const percent = clampPct(w.percent)
+          const tone = toneOf(percent)
           return (
-            '<div class="meter">' +
-              '<div class="meter-head">' +
-                '<span class="meter-left">' + esc(w.label) + '</span>' +
-                '<span>' + esc(t('remaining', { percent })) + '</span>' +
-              '</div>' +
-              '<div class="track"><div class="fill ' + toneOf(percent) + '" style="width:' + percent + '%"></div></div>' +
+            '<div class="sm">' +
+              '<div class="sm-top"><span>' + esc(subWindowLabel(w)) + '</span>' +
+                '<b class="' + (tone === 'good' ? '' : tone) + '">' + percent + '%</b></div>' +
+              '<div class="track"><div class="fill ' + (tone === 'good' ? '' : tone) + '" style="width:' + percent + '%"></div></div>' +
             '</div>'
           )
-        }).join('')
+        }).join('') + '</div>'
       } else if (sub && sub.message) {
-        body = '<div class="sub-note">' + esc(sub.message) + '</div>'
+        body = '<div class="sub-sub">' + esc(sub.message) + '</div>'
       }
       if (id && subFailed.has(id)) {
-        body += '<div class="sub-note sub-error">' + esc(t('refreshFailed')) + '</div>'
+        body += '<div class="sub-sub" style="color:var(--bad)">' + esc(t('refreshFailed')) + '</div>'
       }
       return (
-        '<div class="sub">' +
-          '<div class="sub-head"><div class="sub-title">' + title + '</div>' + refresh + '</div>' +
-          email + body +
+        '<div class="sub-row">' +
+          '<div class="sub-info"><div class="sub-title">' + title + '</div>' + body + '</div>' +
+          (meters || pill) +
+          refresh +
         '</div>'
       )
     }).join('')
   }
 
-  // ---------- 渲染：小浮窗 ----------
-  // 一行放四块独立组件：本次网关 Token 用量 + 实时输出速率 + 每个订阅余量圆环各占一块。
-  const MINI_REFRESH_MS = 60 * 1000
+  // 每 500ms 轻量刷新网关状态（TPS 与在用模型）；不动订阅与用量
   const LIVE_STATUS_REFRESH_MS = 500
-  const RING_RADIUS = 15.5
-  const RING_CIRCUMFERENCE = 2 * Math.PI * RING_RADIUS
-  const RING_CY = 17.5
-  // 圆环底部给百分比数字留的开口（以圆环正下方为中心，左右各 60°）。
-  // 圆弧从开口左沿起笔，顺时针绕顶到开口右沿，数字就落在开口里，成为圆环的一部分。
-  const RING_GAP_HALF_DEG = 60
-  const RING_GAP_LEN = RING_CIRCUMFERENCE * (RING_GAP_HALF_DEG / 180)
-  const RING_ARC = RING_CIRCUMFERENCE - RING_GAP_LEN
-  let lastMiniWidth = 0
-
-  // 贴边方向由 Rust 在拖动停止后判定：left / right 切换单列，'' 回到一行。
-  function setMiniDock(side) {
-    const next = side === 'left' || side === 'right' ? side : ''
-    const root = document.documentElement
-    root.classList.toggle('cc-mini-dock', next !== '')
-    if (next) root.dataset.miniDock = next
-    else delete root.dataset.miniDock
-    if (mode !== 'mini') return
-    // 布局变了就强制重新上报：即使宽度恰好没变，高度也一定不同
-    lastMiniWidth = 0
-    reportHeight()
-  }
-  window.__ccMiniDock = setMiniDock
-
-  function firstSubscription() {
-    const list = Array.isArray(lastSubs) ? lastSubs : []
-    return list.find((sub) => (
-      sub && sub.state === 'ok' && Array.isArray(sub.windows) && sub.windows.length > 0
-    )) || null
-  }
-
-  // 圆环中心的小字：5小时 / 周 / 月。OpenDesign 目前只有 5 小时与周窗口，
-  // 未来出现 28–31 天窗口时按「月」显示。
-  function miniWindowLabel(win) {
-    const key = String((win && win.key) || '')
-    if (key === 'session') return t('miniWindowSession')
-    if (key === 'week') return t('miniWindowWeek')
-    if (key === 'month') return t('miniWindowMonth')
-    const dayMatch = /^d(\d+)$/.exec(key)
-    const days = dayMatch ? Number(dayMatch[1]) : 0
-    if (days >= 28 && days <= 31) return t('miniWindowMonth')
-    return String((win && win.label) || '')
-  }
-
-  // 圆环与百分比是一体：圆弧从数字左侧起笔绕顶到右侧，数字填在底部开口里。
-  function miniRing(win) {
-    const label = miniWindowLabel(win)
-    const value = clampPct(win && win.percent)
-    const tone = value <= 10 ? 'bad' : value <= 30 ? 'warn' : 'good'
-    const fill = (RING_ARC * value) / 100
-    // 圆弧从开口左沿起笔（而非 3 点钟方向），所以整体要转 90° + 半个开口角
-    const startDeg = 90 + RING_GAP_HALF_DEG
-    const shown = Math.round(value) + '%'
-    const text = label + ' ' + shown
-    return (
-      '<div class="mini-ring-item" role="img" aria-label="' + esc(text) + '">' +
-        '<svg class="mini-ring" viewBox="0 0 40 40" aria-hidden="true">' +
-          '<title>' + esc(text) + '</title>' +
-          '<g transform="rotate(' + startDeg + ' 20 ' + RING_CY + ')">' +
-            '<circle class="mini-ring-track" cx="20" cy="' + RING_CY + '" r="' + RING_RADIUS + '"' +
-              ' stroke-dasharray="' + RING_ARC.toFixed(2) + ' ' + RING_GAP_LEN.toFixed(2) + '"></circle>' +
-            '<circle class="mini-ring-fill" cx="20" cy="' + RING_CY + '" r="' + RING_RADIUS + '"' +
-              ' stroke="var(--' + tone + ')"' +
-              ' stroke-dasharray="' + fill.toFixed(2) + ' ' + (RING_CIRCUMFERENCE - fill).toFixed(2) + '"></circle>' +
-          '</g>' +
-          '<text class="mini-ring-window" x="20" y="13.4" text-anchor="middle" dominant-baseline="central">' +
-            esc(label) + '</text>' +
-          '<text class="mini-ring-percent" x="20" y="30.2" text-anchor="middle" dominant-baseline="central">' +
-            esc(shown) + '</text>' +
-        '</svg>' +
-      '</div>'
-    )
-  }
-
-  function renderMini() {
-    if (miniUsageLabel) miniUsageLabel.textContent = t('miniSession')
-    if (miniRateLabel) miniRateLabel.textContent = t('miniOutputTps')
-    const stats = (lastStatus && lastStatus.stats) || {}
-    const tokens = Number(stats.promptTokens || 0) + Number(stats.outputTokens || 0)
-    if (miniTokens) miniTokens.textContent = fmtTokens(tokens)
-    if (miniRate) miniRate.textContent = Math.round(Number(stats.outputTps || 0)) + ' tps'
-    const sub = firstSubscription()
-    const windows = sub ? sub.windows.slice(0, miniRingSlots.length) : []
-    const subTitle = sub ? String(sub.title || '') : ''
-    // 一块组件只放一个圆环：贴边单列时两块各自占一行
-    miniRingSlots.forEach((slot, index) => {
-      const win = windows[index]
-      slot.hidden = !win
-      if (win) slot.title = subTitle
-      else slot.removeAttribute('title')
-      slot.innerHTML = win ? miniRing(win) : ''
-    })
-    if (miniClose) {
-      miniClose.title = t('miniClose')
-      miniClose.setAttribute('aria-label', t('miniClose'))
-    }
-    if (miniExpand) {
-      miniExpand.title = t('miniExpand')
-      miniExpand.setAttribute('aria-label', t('miniExpand'))
-    }
-    // TPS 高频刷新时只有宽度真的变化才让宿主改窗口尺寸，避免每 500ms 调一次 resize。
-    if (mode === 'mini') {
-      const width = miniContentWidth()
-      if (width !== lastMiniWidth) {
-        lastMiniWidth = width
-        reportHeight()
-      }
-    }
-  }
-
-  // 小浮窗只拉这两块数据，比整页 reload 轻得多
-  async function refreshMini() {
-    if (mode !== 'mini') return
-    try {
-      const [status, subs] = await Promise.all([
-        rpc('getAutoRouteStatus'),
-        rpc('getSubscriptionsTray'),
-      ])
-      lastStatus = status || {}
-      lastSubs = Array.isArray(subs) ? subs : []
-      renderMini()
-    } catch (error) {
-      diag('panel-mini', error)
-    }
-  }
-
-  function startMiniTimer() {
-    stopMiniTimer()
-    miniTimer = setInterval(refreshMini, MINI_REFRESH_MS)
-  }
-
-  function stopMiniTimer() {
-    if (miniTimer) clearInterval(miniTimer)
-    miniTimer = 0
-  }
-
   let liveStatusTimer = 0
   async function refreshLiveStatus() {
     if (offline || document.visibilityState === 'hidden') return
     try {
       lastStatus = (await rpc('getAutoRouteStatus')) || {}
-      renderStats(!statsEl.hidden)
+      renderStats(!statsGroup.hidden)
       syncMappingActive()
-      if (mode === 'mini') renderMini()
     } catch (error) {
       diag('panel-live-status', error)
     }
@@ -3096,34 +2841,21 @@
     liveStatusTimer = setInterval(refreshLiveStatus, LIVE_STATUS_REFRESH_MS)
   }
 
-  function setPanelMode(next) {
-    const target = next === 'mini' ? 'mini' : 'panel'
-    if (target === mode) return
-    mode = target
-    document.documentElement.classList.toggle('cc-mini', mode === 'mini')
-    if (mode === 'mini') {
-      renderMini()
-      startMiniTimer()
-    } else {
-      stopMiniTimer()
-    }
-    startLiveStatusTimer()
-    // 高度与模式一起上报：宿主按模式换窗口宽度，也据此关闭桌面版的失焦收起
-    reportHeight()
-  }
-
   function renderOffline() {
     offline = true
     setStatus(t('localServiceOffline'), 'bad')
     offlineNote.hidden = false
     renderStats(false)
     subsSection.hidden = true
+    subsGroup.hidden = true
     subsEl.innerHTML = ''
     categorySection.hidden = true
+    categoryGroup.hidden = true
     categoriesEl.innerHTML = ''
-    modeSection.hidden = true
-    chartWrap.hidden = true
-    chartLegend.hidden = true
+    modeHead.hidden = true
+    directPane.hidden = true
+    mappingPane.hidden = true
+    chartCard.hidden = true
     chartEmpty.hidden = true
     chartTip.hidden = true
     restartButton.disabled = true
@@ -3131,23 +2863,14 @@
   }
 
   let heightRaf = 0
-  // 小浮窗宽度跟着内容走：量 inline-flex 内容 + 左右内边距，避免中间留一大块空白
-  function miniContentWidth() {
-    if (!miniEl || !miniInner) return 0
-    const style = getComputedStyle(miniEl)
-    const padding = (parseFloat(style.paddingLeft) || 0) + (parseFloat(style.paddingRight) || 0)
-    return Math.ceil(miniInner.getBoundingClientRect().width + padding)
-  }
-
   function reportHeight() {
     cancelAnimationFrame(heightRaf)
     heightRaf = requestAnimationFrame(() => {
       const height = Math.ceil(panel.getBoundingClientRect().height)
       if (height <= 0) return
-      const width = mode === 'mini' ? miniContentWidth() : 0
       const bridge = adapter()
       if (bridge && typeof bridge.reportHeight === 'function') {
-        try { bridge.reportHeight(height, mode, width) } catch (e) { /* 窗口可能已销毁 */ }
+        try { bridge.reportHeight(height) } catch (e) { /* 窗口可能已销毁 */ }
       }
     })
   }
@@ -3200,7 +2923,7 @@
 
     offline = false
     offlineNote.hidden = true
-    modeSection.hidden = false
+    modeHead.hidden = false
     const enabled = !!config.enabled
     const running = !!status.running
     const gatewayPort = Number(status.port || config.port || 0)
@@ -3220,18 +2943,6 @@
       setStatus(t('gatewayRunning', { port: gatewayPort }), 'ok')
     }
 
-    if (!scopeTouched) {
-      // 默认看今日；今日还没有调用就看本次，再没有就看本月 / 累积
-      const history = status.history || {}
-      scope = requestsOf(history.today)
-        ? 'today'
-        : requestsOf(status.stats)
-          ? 'session'
-          : requestsOf(history.month)
-            ? 'month'
-            : 'total'
-    }
-
     lastSubs = subs
     lastCategories = normalizeCategories(categories)
     const historyTotal = (status.history && status.history.total) || {}
@@ -3240,7 +2951,6 @@
     renderStats(hasAny || (enabled && running))
     renderGatewayConfig()
     renderSubs(subs)
-    renderMini()
     renderUsage()
     startLiveStatusTimer()
     setTab(activeTab)
@@ -3258,7 +2968,7 @@
   // 完成后再读库重画；否则这份数据只会停在主窗口上次打开通用统计时的快照。
   async function refreshUsageStats() {
     if (offline) return
-    if (activeTab === 'usage') usageRange.textContent = t('usageRefreshing')
+    if (activeTab === 'usage') usageRange.textContent = '（' + t('usageRefreshing') + '）'
     if (usageRefreshing) return
     usageRefreshing = true
     try {
@@ -3289,13 +2999,29 @@
       if (seq === renderSeq && Array.isArray(subs)) {
         lastSubs = subs
         renderSubs(subs)
-        renderMini()
         reportHeight()
       }
     } catch (error) {
       // 刷新失败保留缓存数据，不打扰用户
     } finally {
       refreshing = false
+    }
+  }
+
+  // 手动刷新全部订阅：绕过节流，立即请求所有站点用量
+  async function refreshAllSubs() {
+    if (offline) return
+    subsRefresh.classList.add('busy')
+    try {
+      await rpc('refreshSubscriptions', [{ force: true }])
+      const subs = await rpc('getSubscriptionsTray')
+      if (Array.isArray(subs)) lastSubs = subs
+      renderSubs(lastSubs)
+    } catch (error) {
+      diag('tray-refresh-subs', error)
+    } finally {
+      subsRefresh.classList.remove('busy')
+      reportHeight()
     }
   }
 
@@ -3355,27 +3081,10 @@
 
   // 桌面版每次展开由 Rust 调用；uTools 每次打开新窗口时按首帧数据自行刷新。
   window.__ccTrayReload = () => reload({ refresh: true })
-  // 桌面版独立小浮窗每次展开时调用：刷新语言/单位与数据
-  window.__ccMiniReload = () => {
-    if (mode !== 'mini') return
-    startMiniTimer()
-    renderStaticLabels()
-    renderMini()
-    refreshMini()
-  }
 
   // ---------- 事件 ----------
   footerButtons.forEach((button) => {
     button.addEventListener('click', () => {
-      if (button.dataset.action === 'shrink') {
-        if ((adapter().capabilities || {}).separateMiniWindow) {
-          // 桌面版：小浮窗是独立窗口，交给 Rust 打开并收起当前大浮窗
-          invokeAction('shrink').catch((error) => diag('panel-action', error))
-        } else {
-          setPanelMode('mini')
-        }
-        return
-      }
       invokeAction(button.dataset.action).catch((error) => diag('panel-action', error))
     })
   })
@@ -3385,25 +3094,6 @@
   if (panelClose) {
     panelClose.addEventListener('click', () => {
       invokeAction('hide').catch((error) => diag('panel-action', error))
-    })
-  }
-
-  if (miniClose) {
-    miniClose.addEventListener('click', () => {
-      // 关掉小浮窗后回到完整面板模式，下次从托盘 / 快捷键打开不会被留在 mini 尺寸
-      stopMiniTimer()
-      invokeAction('mini-close').catch((error) => diag('panel-action', error))
-    })
-  }
-
-  if (miniExpand) {
-    miniExpand.addEventListener('click', () => {
-      if ((adapter().capabilities || {}).separateMiniWindow) {
-        // 独立小浮窗：放大回到大浮窗，不直接拉主窗口
-        invokeAction('mini-expand').catch((error) => diag('panel-action', error))
-      } else {
-        setPanelMode('panel')
-      }
     })
   }
 
@@ -3429,7 +3119,6 @@
     })
   }
   bindDrag(panelHead)
-  bindDrag(miniEl)
   window.addEventListener('mousemove', (event) => {
     if (!dragging) return
     const bridge = adapter()
@@ -3439,16 +3128,6 @@
   })
   window.addEventListener('mouseup', endDrag)
   window.addEventListener('blur', endDrag)
-
-  scopeButtons.forEach((button) => {
-    button.addEventListener('click', () => {
-      const next = button.dataset.scope
-      if (!next || next === scope) return
-      scope = next
-      scopeTouched = true
-      renderStats(!statsEl.hidden)
-    })
-  })
 
   tabs.addEventListener('click', (event) => {
     const button = event.target.closest ? event.target.closest('[data-tab]') : null
@@ -3512,6 +3191,16 @@
 
   mappingList.addEventListener('click', (event) => {
     const target = event.target
+    const toggle = target.closest ? target.closest('[data-mapping-toggle]') : null
+    if (toggle) {
+      const index = Number(toggle.dataset.mappingToggle)
+      openMappingIndex = openMappingIndex === index ? -1 : index
+      openTarget = ''
+      targetSearchText = ''
+      renderMappings()
+      reportHeight()
+      return
+    }
     const switchIndex = target.closest ? target.closest('[data-switch-model]') : null
     if (switchIndex) {
       switchActiveModel(Number(switchIndex.dataset.switchModel), Number(switchIndex.dataset.switchSlot))
@@ -3595,6 +3284,12 @@
     if (button) refreshSub(button.dataset.refresh)
   })
 
+  subsRefresh.addEventListener('click', refreshAllSubs)
+
+  subsManage.addEventListener('click', () => {
+    invokeAction('show-main').catch((error) => diag('panel-action', error))
+  })
+
   categoriesEl.addEventListener('click', (event) => {
     const target = event.target
     const button = target && target.closest ? target.closest('[data-category]') : null
@@ -3606,11 +3301,6 @@
 
   window.addEventListener('keydown', (event) => {
     if (event.key !== 'Escape') return
-    if (mode === 'mini') {
-      stopMiniTimer()
-      invokeAction('mini-close').catch(() => {})
-      return
-    }
     invokeAction('hide').catch(() => {})
   })
 
@@ -3622,9 +3312,6 @@
   if (document.readyState === 'loading') {
     window.addEventListener('DOMContentLoaded', () => reportHeight(), { once: true })
   }
-
-  // 独立小浮窗窗口从 mini 模式启动：直接开始一分钟刷新
-  if (mode === 'mini') startMiniTimer()
 
   Promise.resolve()
     .then(() => {

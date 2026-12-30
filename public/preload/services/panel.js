@@ -11,14 +11,6 @@ const PANEL_HEIGHT = 420
 const PANEL_MIN_HEIGHT = 120
 // 比桌面托盘高 40px：uTools 版顶部多一条可拖动的标题栏。
 const PANEL_MAX_HEIGHT = 600
-// 小浮窗：一行放本次用量与订阅余量，宽度由页面按内容量出来后上报
-const MINI_WIDTH = 320
-const MINI_MIN_WIDTH = 48
-const MINI_MAX_WIDTH = 360
-const MINI_HEIGHT = 60
-const MINI_MIN_HEIGHT = 48
-// 贴边单列时本次用量 / 输出速率 / 每个圆环各占一行，上限要够高
-const MINI_MAX_HEIGHT = 240
 const PANEL_MARGIN = 8
 const PANEL_CODE = 'quickPanel'
 const PANEL_CMD = 'Capypara 面板'
@@ -52,15 +44,12 @@ const UTOOLS_ACTIONS = new Set([
   'quit',
   'report-height',
   'drag-window',
-  'mini-close',
   'diag',
 ])
 
 let panelWindow = null
 let ipcInstalled = false
 let panelHeight = PANEL_HEIGHT
-let panelMode = 'panel'
-let miniWidth = MINI_WIDTH
 // 页面拖动标题栏时按「起点窗口坐标 + 指针位移」计算位置，避免逐帧累加误差。
 let dragState = null
 
@@ -297,9 +286,7 @@ function closePanel() {
   }
   panelWindow = null
   dragState = null
-  panelMode = 'panel'
   panelHeight = PANEL_HEIGHT
-  miniWidth = MINI_WIDTH
 }
 
 // uTools 自定义窗口的拖动兜底：页面标题栏发来指针屏幕坐标，这里换算成窗口位置。
@@ -346,12 +333,6 @@ function installIpc() {
   })
 }
 
-function modeMetrics(mode) {
-  return mode === 'mini'
-    ? { width: miniWidth, min: MINI_MIN_HEIGHT, max: MINI_MAX_HEIGHT }
-    : { width: PANEL_WIDTH, min: PANEL_MIN_HEIGHT, max: PANEL_MAX_HEIGHT }
-}
-
 async function handleAction(win, payload) {
   const action = payload && payload.action
   const id = payload && payload.id
@@ -369,29 +350,14 @@ async function handleAction(win, payload) {
       result = await restartGateway()
     } else if (action === 'hide' || action === 'quit') {
       closePanel()
-    } else if (action === 'mini-close') {
-      // 关闭小浮窗后回到完整面板，下次从快捷键 / 托盘打开不会被留在 mini 尺寸
-      panelMode = 'panel'
-      panelHeight = PANEL_HEIGHT
-      closePanel()
     } else if (action === 'drag-window') {
       result = dragWindow(win, args || {})
     } else if (action === 'report-height') {
-      const mode = args && args.mode === 'mini' ? 'mini' : 'panel'
-      if (mode === 'mini') {
-        const width = Math.ceil(Number(args && args.width) || 0)
-        if (width > 0) miniWidth = Math.max(MINI_MIN_WIDTH, Math.min(MINI_MAX_WIDTH, width))
-      }
-      const metrics = modeMetrics(mode)
-      const raw = Math.ceil(Number(args && args.height) || (mode === 'mini' ? MINI_HEIGHT : PANEL_HEIGHT))
-      panelMode = mode
-      panelHeight = Math.max(metrics.min, Math.min(metrics.max, raw))
+      const raw = Math.ceil(Number(args && args.height) || PANEL_HEIGHT)
+      panelHeight = Math.max(PANEL_MIN_HEIGHT, Math.min(PANEL_MAX_HEIGHT, raw))
       try {
         if (win && !win.isDestroyed()) {
-          // 创建时的 min/max 是完整面板尺寸，切到 mini 必须先放宽，否则 setSize 会被夹回 120
-          if (win.setMinimumSize) win.setMinimumSize(metrics.width, metrics.min)
-          if (win.setMaximumSize) win.setMaximumSize(metrics.width, metrics.max)
-          win.setSize(metrics.width, panelHeight)
+          win.setSize(PANEL_WIDTH, panelHeight)
         }
       } catch (e) {
         /* 忽略窗口已销毁 */

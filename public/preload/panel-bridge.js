@@ -63,8 +63,8 @@
     try { window.utools.sendToParent(ACTION, { action: 'diag', args: [kind, text] }) } catch (e) { /* 诊断不能递归 */ }
   }
 
-  function reportHeight(height, mode, width) {
-    invokeAction('report-height', { height, mode, width }).catch(() => {})
+  function reportHeight(height) {
+    invokeAction('report-height', { height }).catch(() => {})
   }
 
   // 拖动标题栏是连续动作，逐帧不必等回复，所以走单向 sendToParent（父窗口没有 id 就不回传）。

@@ -52,26 +52,15 @@
     }
   }
 
-  // 大浮窗与独立小浮窗共用这一层；Rust 用 __CC_WINDOW__ 区分窗口
-  const isMiniWindow = () => window.__CC_WINDOW__ === 'mini'
-
   function invokeAction(action, args) {
-    if (isMiniWindow()) {
-      if (action === 'hide' || action === 'mini-close') return invoke('mini_popup_hide')
-      // 小浮窗的「放大」回到大浮窗，不直接打开主窗口
-      if (action === 'mini-expand') return invoke('mini_popup_expand')
-      return Promise.resolve({ ok: true })
-    }
     if (action === 'hide') return invoke('tray_popup_hide')
-    // 大浮窗的「缩小」打开独立小浮窗
-    if (action === 'shrink') return invoke('mini_popup_open')
     return invoke('tray_popup_action', { action })
   }
 
   // 桌面版整窗拖动交给原生 start_dragging，一次性生效，不需要逐帧移动
   function dragWindow(phase) {
     if (phase !== 'start') return
-    invoke(isMiniWindow() ? 'mini_popup_drag' : 'tray_popup_drag').catch(() => {})
+    invoke('tray_popup_drag').catch(() => {})
   }
 
   function diag(kind, text) {
@@ -81,17 +70,14 @@
   window.ccPanelAdapter = {
     initialRefresh: false,
     ready: () => Promise.resolve(),
-    capabilities: { quit: true, separateMiniWindow: true },
+    capabilities: { quit: true },
     i18n,
     locale,
     statsUnit,
     rpc,
     invokeAction,
     dragWindow,
-    reportHeight: (height, mode, width) => (isMiniWindow()
-      ? invoke('mini_popup_resize', { width, height })
-      : invoke('tray_popup_resize', { height })
-    ).catch(() => {}),
+    reportHeight: (height) => invoke('tray_popup_resize', { height }).catch(() => {}),
     diag,
   }
 })()

@@ -113,11 +113,10 @@ Expired credentials are never deleted automatically. Log back in or paste a new 
 
 ## Desktop tray
 
-The tray panel's Usage tab shows the same stats plus a ring per subscription.
+The tray panel's Usage tab shows the same stats plus a mini progress bar for each subscription window.
 
 - Left-click the tray icon for the panel; right-click opens the main window.
-- Each subscription card has a manual refresh in the corner; failures keep the cached value and stay quiet.
-- A compact popup form shows gateway tokens, live output rate and subscription rings in one row.
+- Each subscription row has a manual refresh; the `↻` next to the heading refreshes all. Failures keep the cached value and stay quiet.
 
 ## Turning it off
 

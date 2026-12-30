@@ -962,7 +962,7 @@ Cookie 来源（public/preload/services/browser-cookies.js）—— 浏览器清
           所以老库不用迁移、也不会永远 40003。updateSubscription 只在 platformToken 为
           undefined 时表示「沿用已存值」，显式传空串要报错。
       托盘：余额型条目返回 billing/balance/today/peak，state 不因「没有 windows」退化成 nodata；
-          小浮窗圆环仍只取 windows.length > 0 的条目，余额型会被跳过（不会白屏）。
+          面板订阅区只对 windows.length > 0 的条目画进度条，余额型按 billing === 'balance' 显示余额与峰谷标签。
 
   通用配置联动（自动条目）：通用供应商的 baseUrl 命中 Command Code（api.commandcode.ai）或
   OpenCode Go（opencode.ai/zen/go）时，适配器的 matchesBaseUrl 认领它，读列表/刷新时自动补一条
@@ -1037,10 +1037,11 @@ Cookie 来源（public/preload/services/browser-cookies.js）—— 浏览器清
 - 自定义窗口不加载 `services.js`，避免重复初始化共享 DB / 网关。`panel-bridge.js` 通过 `utools.sendToParent()` 把白名单服务调用和动作发到主窗口 preload，主窗口用 `ipcRenderer.on()` 接收、用 `win.webContents.send()` 回传 JSON 安全结果；`getPanelContext` 返回本机语言、统计单位和 `native.json` 的 tray 文案。
 - uTools 版顶部多一条 32px 标题栏（品牌名 + 关闭按钮），只在 `html.cc-panel-utools` 下渲染，桌面托盘不受影响。拖动优先用 CSS `-webkit-app-region: drag`；该区域若未生效，页面会收到 `mousedown`，再按指针屏幕位移发 `drag-window` 动作，由主窗口 preload 用 `getPosition()` / `setPosition()` 按起点换算窗口位置（屏幕坐标与窗口位置同为 DIP）。关闭按钮复用 `hide` 动作。标题栏由 preload 在 `DOMContentLoaded` 时打上 class，页面在同事件补报一次高度，避免窗口底部的动作条被裁掉。
 - 底部动作按宿主能力映射：uTools 的 show-main 走 `showMainWindow() + redirect()`，quit 显示为「关闭」并关掉自定义窗口；桌面版仍走 `tray_popup_action` 的 show-main / quit。Esc 与 hide 都只收起或关闭面板。
-- 面板有两种形态：完整面板与 `html.cc-mini` 小浮窗（`mode` 由 `reportHeight` 一并上报）。uTools 版仍是同一个自定义窗口内切换，宽度从 400 切到按内容量出的值（48–360），高度 48–240；桌面版的小浮窗是独立窗口 `mini-popup`，和托盘弹窗 `tray-popup` 互不影响。
-- 小浮窗一行显示四块独立组件：本次网关 Token 用量（`getAutoRouteStatus().stats` 的 prompt + output）、实时输出 TPS，以及第一条可用订阅的**每个余量圆环各占一块**（`.mini-ring-slot[data-mini-ring]`，页面上按需增删，现在两块）。一块组件只放一颗圆环，**后续要加月度统计之类的展示也必须新增一块组件，不能把多个圆环塞进同一容器**，否则贴边单列时又会并排挤在一行。TPS 随网关状态每 500ms 轻量刷新，订阅每 60 秒拉一次，不跑整页 `reload`。圆环底部留 120° 开口（`RING_GAP_HALF_DEG = 60`）：圆弧从开口左沿起笔、顺时针绕顶落到开口右沿，弧长 = 开口外圆周 × 剩余百分比（`stroke-dasharray` 两段，不用 `dashoffset` 旋转起点），剩余百分比数字就填在开口里，与圆环是同一个 SVG；圆环内上方用小字标注窗口（`5小时` / `周` / `月`，按 `window.key` 映射，`d28`–`d31` 也算月）。桌面版把窗口拖到屏幕左/右工作区边缘 32px 内并松开后，Rust 在拖动停止 320ms 后吸附到该边缘（`settle_mini_dock`），页面收到 `__ccMiniDock('left'|'right')` 切为 `html.cc-mini-dock` 单列：每块组件自上而下各占一行，两块圆环之间只在第一块上方画分隔线，贴边一侧的圆角拉平。拖离边缘后恢复一行。hover 才出现的放大 / 关闭按钮是绝对定位的浮层（`.mini-actions`，`top/right = 3px`），**不占布局宽度**：横向排与贴边单列都把 `.mini` 的水平内边距统一成 12px，不再为按钮预留 38px 右边距，否则贴边单列时最窄的内容只有 38px 圆环，预留会把窗口宽度翻倍。代价是按钮会盖在右上角内容上，这是有意的（只在 hover 时出现）。
-- 大浮窗统计卡片与网关页保持一致，共五项：第一行调用次数 / 成功率 / 实时输出速率，第二行 Token 消耗 / 缓存命中率（6 栅格下前三项各 span 2、后两项各 span 3）。实时输出速率取 `getAutoRouteStatus().stats.outputTps`，只反映本次运行的流式在途速率，不随「本次 / 今日 / 本月 / 累积」切换；用量页页签旁不补 `#tab-rate`。小浮窗里同样显示同一数值。
-- 大浮窗底部「缩小」在桌面版调用 `mini_popup_open`：收起大浮窗、显示独立小浮窗。小浮窗常驻置顶、失焦不收起，整窗可拖（`mini_popup_drag` 走原生 `start_dragging`，拖动过后改尺寸不再吸附回托盘）。每次重新展开都回到托盘旁的一行形态；贴边状态随拖动结束由 `settle_mini_dock` 判定，尺寸变化由 `place_mini_docked` 保持贴住原边缘。关闭只收起小浮窗（`mini_popup_hide`），不打开主窗口；hover 的「放大」回到大浮窗（`mini_popup_expand`），主窗口仍从大浮窗底部进入。托盘图标始终只切换大浮窗，和小浮窗是否打开过无关。
+- 面板只有一种形态（完整面板），已移除小浮窗（`mini-popup` 窗口、`html.cc-mini` 样式、`mini_popup_*` 命令与贴边吸附逻辑均删除）。
+- 网关页：状态行（状态点 + 文案 + 右侧实时输出速率胶囊 `tps` 与重启按钮）→ 今日统计 2×2 分组卡（Token 消耗 / 调用次数 / 成功率 / 缓存命中率，固定读 `status.history.today`，不再有口径切换；成功率 <85% 琥珀、<60% 红，两行带细进度条）→ 接入模式（模型直连 / 模型映射，改动即时落库）→ Skill 分类（全部平铺自动换行、多选取并集，不做横向滚动或弹窗）。实时 TPS 取 `getAutoRouteStatus().stats.outputTps`（在途流式速率，不属于今日历史口径，放在状态行语义最准确）。
+- 映射行收起态是流式单行「别名 → 品牌图标 目标」：别名不再是固定宽度输入框，按内容宽度显示（最多 46%，超出省略）；多模型行尾显示 `+N` 徽标。点击整行在行内展开编辑（别名、策略、多模型槽位与 ⋯ 切换在用模型），目标选择器继续用行内 picker。模型图标走 `getGatewayRouteOptions()` 返回的 `logos` 字典（`brandMarkHtml`），用量页 Agent 维度用 `public/icon-*.svg`（`agentMarkHtml`），与主窗口同源。
+- 用量页：顶部「近 14 天 Token 总量 + 日均」摘要 + 按模型 / 按 Agent 分段切换；柱状图卡片（带纵轴刻度、柱间 hover 高亮分段）；底部两列排行榜图例（图标 + 名称 + 占比，hover / 点击聚焦同一颜色，再次点击取消）；订阅用量为紧凑行（每行：标题 / 邮箱或余额文字、双窗口迷你进度条或余额型峰谷标签、单条刷新按钮），标题右侧提供「管理 ›」（跳主窗口）与全部刷新 `↻`。
+- 页面不再有 `mini` 模式分支：`reportHeight(height)` 只上报高度，窗口宽度固定 400；uTools 版高度上限 600（多 32px 标题栏），桌面版 560。`#scroll` 保持隐藏滚动条，但 hover 时显示 4px 细滚动条，内容超高时用户能察觉。
 - 自定义窗口关闭能力由 uTools Runtime 管理；官方文档说明主窗口隐藏后插件可能在用户设定的时间（默认 3 分钟）内自动退出，没有文档化的保活手段，也没有在 `onPluginOut` 中强杀窗口。返回的 `BrowserWindow` 不支持实例事件监听，所以拖动结束、关闭都靠页面事件走 IPC。真实宿主里的全局快捷键切换、常驻时长与后台回收行为仍需装机验收。
 
 ### 启动失败与引导页（桌面版）
