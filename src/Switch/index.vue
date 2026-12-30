@@ -583,6 +583,10 @@ onUnmounted(() => {
   align-items: flex-start;
   gap: 12px;
   min-height: 100vh;
+  /* 高光按钮（SpecularButton）的 canvas 会向按钮外扩 24px 做光晕，按钮贴右边缘时
+     这圈透明光晕会撑出文档横向滚动（内容已结束，滑过去只有空白）。这里只在页面上
+     裁掉横向溢出；用 clip 而不是 hidden，避免生成滚动容器影响 sticky 侧栏。 */
+  overflow-x: clip;
 }
 .container {
   /* 限宽：窗口过宽时页面不再无限拉伸，两侧留空透出玻璃/特效背景；
