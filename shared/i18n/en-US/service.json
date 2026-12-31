@@ -101,9 +101,9 @@
       "execGrantFailed": "Failed to save MCP execution authorization"
     },
     "sync": {
-      "pendingPush": "Capypara: local configuration differs from the cloud. Sync is being retried automatically; if it persists, open Settings → General to sync now.",
-      "pendingPull": "Capypara: newer configuration is available in the cloud. Pulling automatically; if it persists, open Settings → General to sync now.",
-      "conflict": "Capypara: local and cloud configuration differ. Reconciling automatically; if it persists, open Settings → General to sync now."
+      "pendingPush": "Capypara: local configuration differs from the cloud. Sync is being retried automatically; if it persists, open Settings → Sync & Data to sync now.",
+      "pendingPull": "Capypara: newer configuration is available in the cloud. Pulling automatically; if it persists, open Settings → Sync & Data to sync now.",
+      "conflict": "Capypara: local and cloud configuration differ. Reconciling automatically; if it persists, open Settings → Sync & Data to sync now."
     },
     "plugin": {
       "nameRequired": "Plugin name is required",

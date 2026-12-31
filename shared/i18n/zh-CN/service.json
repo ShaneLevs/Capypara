@@ -101,9 +101,9 @@
       "execGrantFailed": "保存 MCP 执行授权失败"
     },
     "sync": {
-      "pendingPush": "Capypara：本地配置与云端存在差异，已自动重试同步；持续未恢复时可到「设置 → 通用」立即同步。",
-      "pendingPull": "Capypara：检测到云端有更新的配置，正在自动拉取；持续未恢复时可到「设置 → 通用」立即同步。",
-      "conflict": "Capypara：本地与云端配置不一致，正在自动对账；持续未恢复时可到「设置 → 通用」立即同步。"
+      "pendingPush": "Capypara：本地配置与云端存在差异，已自动重试同步；持续未恢复时可到「设置 → 同步与数据」立即同步。",
+      "pendingPull": "Capypara：检测到云端有更新的配置，正在自动拉取；持续未恢复时可到「设置 → 同步与数据」立即同步。",
+      "conflict": "Capypara：本地与云端配置不一致，正在自动对账；持续未恢复时可到「设置 → 同步与数据」立即同步。"
     },
     "plugin": {
       "nameRequired": "插件名不能为空",

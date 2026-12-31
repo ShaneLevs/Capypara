@@ -3,6 +3,7 @@ import { computed, onBeforeUnmount, onMounted, ref } from "vue";
 import { useI18n } from "vue-i18n";
 import { Button, Checkbox } from "tdesign-vue-next";
 import { GripVertical } from "@lucide/vue";
+import SettingsSection from "./settings/SettingsSection.vue";
 import { useAppContext } from "../composables/useAppContext";
 import { useAgentVisibility } from "../composables/useAgentVisibility";
 import { summarizeInstallForms } from "../utils/agentInstallStatus";
@@ -112,12 +113,12 @@ onBeforeUnmount(stopDrag);
 </script>
 
 <template>
-  <div class="settings-section">
-    <div class="settings-title">{{ t('agents.visibility.title') }}</div>
-    <div class="settings-desc">{{ t('agents.visibility.desc') }}</div>
-    <Button class="agent-visibility-recheck" size="small" variant="outline" :loading="checking" @click="refreshInstallInfo">
-      {{ t('agents.visibility.recheck') }}
-    </Button>
+  <SettingsSection :title="t('agents.visibility.title')" :desc="t('agents.visibility.desc')">
+    <div class="agent-visibility-toolbar">
+      <Button size="small" variant="outline" :loading="checking" @click="refreshInstallInfo">
+        {{ t('agents.visibility.recheck') }}
+      </Button>
+    </div>
     <div class="agent-visibility-list">
       <div
         v-for="app in listOrder"
@@ -155,40 +156,28 @@ onBeforeUnmount(stopDrag);
         />
       </div>
     </div>
-  </div>
+  </SettingsSection>
 </template>
 
 <style scoped>
-.settings-section {
+.agent-visibility-toolbar {
   display: flex;
-  flex-direction: column;
+  align-items: center;
+  justify-content: flex-end;
   gap: 8px;
-}
-.settings-title {
-  font-size: 14px;
-  font-weight: 500;
-  color: var(--td-text-color-primary);
-}
-.settings-desc {
-  font-size: 12px;
-  color: var(--td-text-color-secondary);
-  margin-top: 2px;
-  line-height: 1.5;
-}
-.agent-visibility-recheck {
-  align-self: flex-start;
+  padding: 8px 0;
+  border-bottom: 1px solid var(--td-component-stroke);
 }
 .agent-visibility-list {
   display: flex;
   flex-direction: column;
-  gap: 4px;
-  margin-top: 6px;
+  gap: 2px;
 }
 .agent-visibility-item {
   display: flex;
   align-items: center;
   gap: 8px;
-  padding: 6px 8px;
+  padding: 6px 4px;
   border-radius: var(--td-radius-default);
   user-select: none;
   /* 拖动中其它项让开时不选中文字 */

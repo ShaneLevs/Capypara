@@ -4,8 +4,8 @@
     "tab": {
       "general": "General",
       "agents": "Agents",
-      "client": "Client",
-      "about": "About"
+      "about": "About",
+      "sync": "Sync & Data"
     },
     "client": {
       "autostart": {
@@ -81,6 +81,17 @@
       "syncedToast": "Cross-device sync complete",
       "pendingToast": "Sync finished, but differences remain. Please try again.",
       "failedToast": "Sync failed: {message}"
-    }
+    },
+    "section": {
+      "appearance": "Appearance",
+      "locale": "Language & units",
+      "client": "Client",
+      "privacy": "Privacy & subscriptions",
+      "sync": "Cross-device sync",
+      "catalog": "Model data",
+      "about": "About Capypara",
+      "update": "App updates"
+    },
+    "updateHint": "Updates are checked automatically; you can download and install below."
   }
 }

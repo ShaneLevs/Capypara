@@ -1,7 +1,7 @@
 <script setup>
 import { ref, computed, onMounted, onUnmounted, nextTick, watch } from "vue";
 import { useI18n } from "vue-i18n";
-import { Button, Dialog, RadioGroup, RadioButton } from "tdesign-vue-next";
+import { Button } from "tdesign-vue-next";
 import { SettingIcon } from "tdesign-icons-vue-next";
 import ConfigView from "./claude/ConfigView.vue";
 import UsageView from "./claude/UsageView.vue";
@@ -54,8 +54,9 @@ import CommonUsageView from "./common/UsageView.vue";
 import AppTabBar from "../components/AppTabBar.vue";
 import AgentVisibilitySettings from "../components/AgentVisibilitySettings.vue";
 import GeneralSettings from "../components/GeneralSettings.vue";
-import ClientSettings from "../components/ClientSettings.vue";
+import SyncDataSettings from "../components/SyncDataSettings.vue";
 import AboutSettings from "../components/AboutSettings.vue";
+import SettingsDialog from "../components/settings/SettingsDialog.vue";
 import AgentSideRail from "../components/AgentSideRail.vue";
 import AgentIcon from "../components/AgentIcon.vue";
 import OverlayScrollbar from "../components/OverlayScrollbar.vue";
@@ -78,8 +79,8 @@ const { AGENT_META, toggleAgentVisibility, visibleAgents } = useAgentVisibility(
 // 自动网关开启状态（每次进入插件从 DB 重读，之后由 AutoRouteView 开关同步）
 const { refreshAutoRouteEnabled } = useAutoRouteStatus();
 
-// 设置弹窗页签：general = 通用（语言 + 主题 + 深色背景特效），agents = Agent 显示，
-// client = 客户端专属（仅桌面版），about = 关于
+// 设置弹窗页签：general = 外观与通用（含桌面客户端开关、订阅授权），
+// agents = Agent 管理，sync = 同步与数据，about = 关于与更新
 const settingsTab = ref("general");
 // 桌面版 bridge 在 Vue 挂载前就给 <html> 打了 is-desktop，uTools 版没有这个类
 const isDesktop = document.documentElement.classList.contains("is-desktop");
@@ -89,7 +90,7 @@ const isDesktop = document.documentElement.classList.contains("is-desktop");
 const ownsWindowDrag =
   isDesktop && !document.documentElement.classList.contains("is-windows");
 const { hasUpdate, check: checkForUpdate } = useAppUpdate();
-// 弹窗尺寸固定（宽度写在模板里，高度见 .settings-body）：切换页签不再改弹窗大小，
+// 弹窗尺寸固定（宽度写在模板里，高度见 SettingsLayout）：切换页签不再改弹窗大小，
 // 各页签内容在固定高度内自适应（超出则内容区滚动）。
 const showSettings = ref(false);
 
@@ -541,34 +542,12 @@ onUnmounted(() => {
 
       </div>
 
-      <Dialog
-        v-model:visible="showSettings"
-        :header="t('settings.title')"
-        :footer="false"
-        width="min(720px, 92vw)"
-        placement="center"
-      >
-        <div class="settings-body">
-          <RadioGroup v-model="settingsTab" variant="default-filled" size="small" class="settings-tabs">
-            <RadioButton value="general">{{ t('settings.tab.general') }}</RadioButton>
-            <RadioButton value="agents">{{ t('settings.tab.agents') }}</RadioButton>
-            <RadioButton v-if="isDesktop" value="client">{{ t('settings.tab.client') }}</RadioButton>
-            <RadioButton value="about">
-              <span class="settings-tab-label">
-                {{ t('settings.tab.about') }}
-                <span v-if="hasUpdate" class="settings-tab-dot" aria-hidden="true" />
-              </span>
-            </RadioButton>
-          </RadioGroup>
-
-          <div class="settings-content">
-            <GeneralSettings v-if="settingsTab === 'general'" />
-            <AgentVisibilitySettings v-else-if="settingsTab === 'agents'" />
-            <ClientSettings v-else-if="settingsTab === 'client'" />
-            <AboutSettings v-else-if="settingsTab === 'about'" />
-          </div>
-        </div>
-      </Dialog>
+      <SettingsDialog v-model:visible="showSettings" v-model="settingsTab" :has-update="hasUpdate">
+        <GeneralSettings v-if="settingsTab === 'general'" />
+        <AgentVisibilitySettings v-else-if="settingsTab === 'agents'" />
+        <SyncDataSettings v-else-if="settingsTab === 'sync'" />
+        <AboutSettings v-else-if="settingsTab === 'about'" />
+      </SettingsDialog>
     </div>
     <!-- 页面级浮层滚动条：不占布局宽度，避免切换页面时内容左右跳 -->
     <OverlayScrollbar />
@@ -648,29 +627,6 @@ onUnmounted(() => {
 .settings-btn:hover {
   color: var(--td-brand-color);
 }
-/* 固定高度：页签栏常驻，内容区自己滚（切换页签时弹窗尺寸不变，内容自适应） */
-.settings-body {
-  display: flex;
-  flex-direction: column;
-  /* 上限 560px，短窗口下按视口收缩；两者都是「与页签无关」的固定值 */
-  height: min(560px, 68vh);
-}
-.settings-tabs {
-  flex-shrink: 0;
-  margin-bottom: 12px;
-}
-.settings-tab-label {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-}
-.settings-tab-dot {
-  flex-shrink: 0;
-  width: 7px;
-  height: 7px;
-  border-radius: 50%;
-  background: var(--td-error-color);
-}
 .settings-update-dot {
   position: absolute;
   top: 1px;
@@ -684,14 +640,6 @@ onUnmounted(() => {
   pointer-events: none;
   z-index: 2;
 }
-.settings-content {
-  flex: 1;
-  min-height: 0;
-  overflow-y: auto;
-  /* 浮层滚动策略与页面一致时不做特殊处理，这里留出滑块空间避免内容左右抖 */
-  padding-right: 4px;
-}
-
 
 
 /* 视图切换淡入上移：通过 A/B 两个动画类交替重放，视图本身保持挂载不丢状态 */

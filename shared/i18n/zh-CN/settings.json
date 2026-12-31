@@ -2,10 +2,10 @@
   "settings": {
     "title": "设置",
     "tab": {
-      "general": "通用",
-      "agents": "Agent 显示",
-      "client": "客户端设置",
-      "about": "关于"
+      "general": "外观与通用",
+      "agents": "Agent 管理",
+      "about": "关于与更新",
+      "sync": "同步与数据"
     },
     "client": {
       "autostart": {
@@ -81,6 +81,17 @@
       "syncedToast": "跨设备同步完成",
       "pendingToast": "同步完成，但两侧仍有差异，请稍后重试",
       "failedToast": "同步失败：{message}"
-    }
+    },
+    "section": {
+      "appearance": "外观",
+      "locale": "语言与单位",
+      "client": "客户端",
+      "privacy": "隐私与订阅",
+      "sync": "跨设备同步",
+      "catalog": "模型数据",
+      "about": "关于 Capypara",
+      "update": "版本更新"
+    },
+    "updateHint": "自动检查更新后，可在下方手动下载并安装。"
   }
 }

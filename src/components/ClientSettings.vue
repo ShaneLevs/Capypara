@@ -2,8 +2,10 @@
 import { onMounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { Switch } from 'tdesign-vue-next'
+import SettingsSection from './settings/SettingsSection.vue'
+import SettingsRow from './settings/SettingsRow.vue'
 
-// 设置弹窗「客户端」页签：只在桌面版显示。
+// 设置「外观与通用 → 客户端」卡片（只在桌面版挂载）。
 // 开机自启状态以系统里的实际注册项为准（macOS LaunchAgent / Windows HKCU Run），
 // 不额外写 DB，避免用户在系统设置里手动改过后界面与真实状态不一致。
 const { t } = useI18n()
@@ -86,70 +88,31 @@ onMounted(load)
 </script>
 
 <template>
-  <div class="client-settings">
-    <div class="settings-row">
-      <div class="settings-label">
-        <div class="settings-title">{{ t('settings.client.autostart.title') }}</div>
-        <div class="settings-desc">{{ t('settings.client.autostart.desc') }}</div>
-      </div>
+  <SettingsSection :title="t('settings.section.client')">
+    <SettingsRow
+      :title="t('settings.client.autostart.title')"
+      :desc="t('settings.client.autostart.desc')"
+      :error="error"
+    >
       <Switch
         :model-value="enabled"
         :loading="saving"
         :disabled="loading"
         @change="toggle"
       />
-    </div>
-    <div v-if="error" class="settings-error">{{ error }}</div>
-    <template v-if="isMac">
-      <div class="settings-divider"></div>
-      <div class="settings-row">
-        <div class="settings-label">
-          <div class="settings-title">{{ t('settings.client.hideDock.title') }}</div>
-          <div class="settings-desc">{{ t('settings.client.hideDock.desc') }}</div>
-        </div>
-        <Switch
-          :model-value="hideDock"
-          :loading="dockSaving"
-          :disabled="dockLoading"
-          @change="toggleDock"
-        />
-      </div>
-      <div v-if="dockError" class="settings-error">{{ dockError }}</div>
-    </template>
-  </div>
+    </SettingsRow>
+    <SettingsRow
+      v-if="isMac"
+      :title="t('settings.client.hideDock.title')"
+      :desc="t('settings.client.hideDock.desc')"
+      :error="dockError"
+    >
+      <Switch
+        :model-value="hideDock"
+        :loading="dockSaving"
+        :disabled="dockLoading"
+        @change="toggleDock"
+      />
+    </SettingsRow>
+  </SettingsSection>
 </template>
-
-<style scoped>
-.settings-row {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 16px;
-  padding: 4px 0;
-}
-.settings-label {
-  flex: 1;
-  min-width: 0;
-}
-.settings-title {
-  font-size: 14px;
-  font-weight: 500;
-  color: var(--td-text-color-primary);
-}
-.settings-desc {
-  font-size: 12px;
-  color: var(--td-text-color-secondary);
-  margin-top: 2px;
-  line-height: 1.5;
-}
-.settings-error {
-  margin-top: 8px;
-  font-size: 12px;
-  color: var(--td-error-color);
-}
-.settings-divider {
-  height: 1px;
-  background: var(--td-component-stroke);
-  margin: 8px 0;
-}
-</style>
