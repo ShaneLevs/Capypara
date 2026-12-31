@@ -21,6 +21,7 @@
     },
     "about": {
       "desc": "多应用 AI 编程助手配置管理与切换工具",
+      "newVersion": "新版本",
       "update": {
         "idle": "检查是否有新版本",
         "checking": "正在检查更新…",
@@ -92,6 +93,6 @@
       "about": "关于 Capypara",
       "update": "版本更新"
     },
-    "updateHint": "自动检查更新后，可在下方手动下载并安装。"
+    "updateHint": "自动检查更新后，可在右侧手动下载并安装。"
   }
 }

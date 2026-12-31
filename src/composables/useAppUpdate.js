@@ -1,7 +1,7 @@
 import { computed, onMounted, onUnmounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 
-// 设置 → 关于 → 自动更新（仅桌面版）。状态放模块级，供设置按钮和关于页共同使用。
+// 设置 → 关于与更新 → 自动更新（仅桌面版）。状态放模块级，供设置按钮和关于页共同使用。
 const isDesktop = document.documentElement.classList.contains('is-desktop')
 
 // idle | checking | available | latest | downloading | installing | ready | error

@@ -73,7 +73,7 @@ Never to an Capypara server, and never to a model provider. Auto-linked provider
 
 ## Turning it off
 
-- **Disable the feature**: Settings → General → Subscription quota. No more cookie reads, no more quota calls.
+- **Disable the feature**: Settings → General → Subscription usage. No more cookie reads, no more quota calls.
 - **Delete one subscription**: Shared config → Subscription; deletion clears the stored credential.
 - **Remove everything**: delete the matching files under `~/.capypara/db/`, or the whole data directory (which also drops all configs and usage).
 

@@ -21,6 +21,7 @@
     },
     "about": {
       "desc": "Configuration manager and switcher for multi-app AI coding assistants",
+      "newVersion": "New",
       "update": {
         "idle": "Check for a new version",
         "checking": "Checking for updates…",
@@ -92,6 +93,6 @@
       "about": "About Capypara",
       "update": "App updates"
     },
-    "updateHint": "Updates are checked automatically; you can download and install below."
+    "updateHint": "Updates are checked automatically; you can download and install on the right."
   }
 }

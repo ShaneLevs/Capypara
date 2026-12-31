@@ -45,7 +45,9 @@ const handleUpdateAction = () => {
           <div class="about-hero__name-row">
             <span class="about-hero__name">Capypara</span>
             <Tag size="small" variant="light">v{{ version }}</Tag>
-            <Tag v-if="hasUpdate" size="small" theme="success" variant="light">New</Tag>
+            <Tag v-if="hasUpdate" size="small" theme="success" variant="light">
+              {{ t('settings.about.newVersion') }}
+            </Tag>
           </div>
           <div class="about-hero__desc">{{ t('settings.about.desc') }}</div>
           <Button size="small" variant="text" class="about-github" @click="openGithub">
@@ -57,7 +59,11 @@ const handleUpdateAction = () => {
     </SettingsSection>
 
     <SettingsSection v-if="isDesktop" :title="t('settings.section.update')">
-      <SettingsRow :title="statusText" :desc="t('settings.updateHint')">
+      <SettingsRow
+        :title="statusText"
+        :desc="t('settings.updateHint')"
+        :error-title="updateState === 'error'"
+      >
         <Button
           v-if="showAction"
           size="small"

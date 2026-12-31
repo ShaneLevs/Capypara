@@ -36,7 +36,7 @@ Three places dispatch, each with different semantics:
 | Shared config → Gateway | A virtual provider named `router` | Full rebuild |
 | An app's Config tab | That app's own entries | Direct file read and write |
 
-The available target agents follow the ticks and order in Settings → Agent display: hidden agents never appear as targets.
+The available target agents follow the ticks and order in Settings → Agents: hidden agents never appear as targets.
 
 ## Per-machine versus cross-device
 

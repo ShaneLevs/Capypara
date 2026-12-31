@@ -39,7 +39,7 @@
 - **使用统计** — Token 用量、模型分布、GitHub 风格贡献墙热力图；通用统计页另有按天/按周堆叠的 Token 柱状图，可按模型或 Agent 拆分看用量构成
 - **订阅用量** — 支持 Open Design、StepFun（浏览器 Cookie），OpenCode Go / Command Code / DeepSeek（API Key），以及 Cline、Kimi、Z.ai / GLM、GLM Team、MiniMax、Ollama Cloud、Volcengine（火山方舟）、Alibaba Cloud 百炼 Token Plan（控制台 Cookie）、第三方 API（New API / 自定义余额接口）等 14 种服务的额度查询，涵盖 5 小时／每日／每周／月度窗口与 credits 余额，显示在订阅页和桌面版托盘；通用配置里已有对应供应商时会自动关联，更换 Key 后即时生效。Cline 可直接读取本机已登录的客户端凭证
 - **批量编辑 / 导入导出 / 外观** — 按供应商聚合一键改 URL+Key，支持导入导出配置字符串（字符串包含明文 API Key，请勿分享或上传）；外观支持跟随系统 / 固定浅色 / 固定深色，深色下可选动态背景特效
-- **中英双语** — 默认跟随系统语言，可在「设置 → 通用」中切换简体中文 / English
+- **中英双语** — 默认跟随系统语言，可在「设置 → 外观与通用」中切换简体中文 / English
 
 | uTools 插件版 · 通用配置 | 桌面版托盘 · 本地网关与订阅用量 |
 | :---: | :---: |

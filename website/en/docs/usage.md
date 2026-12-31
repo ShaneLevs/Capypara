@@ -120,7 +120,7 @@ The tray panel's Usage tab shows the same stats plus a mini progress bar for eac
 
 ## Turning it off
 
-Disable the switch under Settings → General → Subscription quota:
+Disable the switch under Settings → General → Subscription usage:
 
 - No browser cookie is read.
 - No quota endpoint is called.

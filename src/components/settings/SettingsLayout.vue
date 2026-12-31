@@ -1,5 +1,5 @@
 <script setup>
-import { computed } from 'vue'
+import { computed, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { Palette, Bot, Database, Info } from '@lucide/vue'
 
@@ -14,6 +14,8 @@ const emit = defineEmits(['update:modelValue'])
 
 const { t } = useI18n()
 
+const navEl = ref(null)
+
 const navItems = computed(() => [
   { value: 'general', label: t('settings.tab.general'), icon: Palette },
   { value: 'agents', label: t('settings.tab.agents'), icon: Bot },
@@ -25,17 +27,43 @@ const navItems = computed(() => [
     dot: props.hasUpdate,
   },
 ])
+// 标准 tablist 键盘行为：方向键 / Home / End 切换（窄窗口横排也能用左右键）
+const onNavKeydown = (event) => {
+  const keys = ['ArrowDown', 'ArrowRight', 'ArrowUp', 'ArrowLeft', 'Home', 'End']
+  if (!keys.includes(event.key)) return
+  const items = navItems.value
+  const current = items.findIndex((it) => it.value === props.modelValue)
+  if (current < 0) return
+  let next = current
+  if (event.key === 'Home') next = 0
+  else if (event.key === 'End') next = items.length - 1
+  else if (event.key === 'ArrowDown' || event.key === 'ArrowRight') next = (current + 1) % items.length
+  else next = (current - 1 + items.length) % items.length
+  event.preventDefault()
+  emit('update:modelValue', items[next].value)
+  const buttons = navEl.value?.querySelectorAll('[role="tab"]')
+  buttons?.[next]?.focus()
+}
 </script>
 
 <template>
   <div class="settings-shell">
-    <aside class="settings-nav" role="tablist" aria-orientation="vertical">
+    <aside
+      ref="navEl"
+      class="settings-nav"
+      role="tablist"
+      aria-orientation="vertical"
+      @keydown="onNavKeydown"
+    >
       <button
         v-for="item in navItems"
+        :id="`settings-tab-${item.value}`"
         :key="item.value"
         type="button"
         role="tab"
         :aria-selected="modelValue === item.value"
+        :aria-controls="`settings-panel-${item.value}`"
+        :tabindex="modelValue === item.value ? 0 : -1"
         class="settings-nav__item"
         :class="{ 'is-active': modelValue === item.value }"
         @click="emit('update:modelValue', item.value)"
@@ -45,7 +73,13 @@ const navItems = computed(() => [
         <span v-if="item.dot" class="settings-nav__dot" aria-hidden="true" />
       </button>
     </aside>
-    <div class="settings-panel" role="tabpanel">
+    <div
+      :id="`settings-panel-${modelValue}`"
+      class="settings-panel"
+      role="tabpanel"
+      :aria-labelledby="`settings-tab-${modelValue}`"
+      tabindex="0"
+    >
       <slot />
     </div>
   </div>
@@ -55,9 +89,11 @@ const navItems = computed(() => [
 .settings-shell {
   display: flex;
   align-items: stretch;
-  /* 固定高度：切换页签时弹窗尺寸不变，超出由右侧内容区独立滚动 */
+  /* 固定高度：切换页签时弹窗尺寸不变，超出由右侧内容区独立滚动。
+     视口极矮时由 min-height 限制，panel 内部滚动仍然可用（不裁内容） */
   height: min(560px, calc(100vh - 96px));
-  min-height: 360px;
+  min-height: min(360px, calc(100vh - 96px));
+  max-height: 100%;
 }
 .settings-nav {
   flex-shrink: 0;
@@ -129,6 +165,7 @@ const navItems = computed(() => [
   .settings-shell {
     flex-direction: column;
     height: min(560px, calc(100vh - 72px));
+    min-height: min(360px, calc(100vh - 72px));
   }
   .settings-nav {
     width: 100%;

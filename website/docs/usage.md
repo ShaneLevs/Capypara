@@ -121,7 +121,7 @@ Cline、Kimi、Z.ai / GLM、GLM Team、MiniMax、Ollama Cloud、Volcengine、Ste
 
 ## 关闭订阅用量
 
-在「设置 → 通用 → 订阅用量」关闭开关后：
+在「设置 → 外观与通用 → 订阅用量」关闭开关后：
 
 - 不再读取任何浏览器 Cookie。
 - 不再调用订阅用量接口。

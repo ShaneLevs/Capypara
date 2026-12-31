@@ -78,7 +78,7 @@ Per-app differences:
 
 ## Visibility and ordering
 
-Settings → Agent display controls which apps appear in the switcher and in the usage grouping. Unticking one removes it from the left rail, the dropdown, and its uTools keyword.
+Settings → Agents controls which apps appear in the switcher and in the usage grouping. Unticking one removes it from the left rail, the dropdown, and its uTools keyword.
 
 Dragging reorders. The default order puts apps with usage support first; a custom order stays as you set it.
 

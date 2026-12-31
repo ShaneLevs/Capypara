@@ -4,25 +4,23 @@ defineProps({
   title: { type: String, default: '' },
   desc: { type: String, default: '' },
   error: { type: String, default: '' },
-  stack: { type: Boolean, default: false },
+  // 标题用错误色（关于页更新失败等状态）
+  errorTitle: { type: Boolean, default: false },
 })
 </script>
 
 <template>
-  <div class="settings-row" :class="{ 'settings-row--stack': stack }">
+  <div class="settings-row">
     <div class="settings-row__main">
       <div class="settings-row__label">
         <slot name="label">
-          <div class="settings-row__title">{{ title }}</div>
+          <div class="settings-row__title" :class="{ 'is-error': errorTitle }">{{ title }}</div>
           <div v-if="desc" class="settings-row__desc">{{ desc }}</div>
         </slot>
       </div>
       <div v-if="error" class="settings-row__error">{{ error }}</div>
-      <div v-if="stack && $slots.default" class="settings-row__control settings-row__control--stack">
-        <slot />
-      </div>
     </div>
-    <div v-if="!stack && $slots.default" class="settings-row__control">
+    <div v-if="$slots.default" class="settings-row__control">
       <slot />
     </div>
   </div>
@@ -49,6 +47,9 @@ defineProps({
   color: var(--td-text-color-primary);
   line-height: 1.45;
 }
+.settings-row__title.is-error {
+  color: var(--td-error-color);
+}
 .settings-row__desc {
   margin-top: 2px;
   font-size: 12px;
@@ -65,15 +66,6 @@ defineProps({
   display: flex;
   align-items: center;
 }
-.settings-row--stack {
-  flex-direction: column;
-  align-items: stretch;
-  gap: 10px;
-}
-.settings-row__control--stack {
-  width: 100%;
-}
-
 @media (max-width: 700px) {
   .settings-row {
     gap: 12px;

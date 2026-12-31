@@ -1,5 +1,5 @@
 <script setup>
-// 设置分组卡片：统一标题 + 可选右上角操作位（extra）+ 默认插槽内容
+// 设置分组卡片：统一标题（+ 可选说明）+ 卡片体内的设置项
 defineProps({
   title: { type: String, required: true },
   desc: { type: String, default: '' },
@@ -12,9 +12,6 @@ defineProps({
       <div class="settings-section__head-text">
         <h3 class="settings-section__title">{{ title }}</h3>
         <p v-if="desc" class="settings-section__desc">{{ desc }}</p>
-      </div>
-      <div v-if="$slots.extra" class="settings-section__extra">
-        <slot name="extra" />
       </div>
     </div>
     <div class="settings-section__body">
@@ -49,9 +46,6 @@ defineProps({
   font-size: 12px;
   line-height: 1.5;
   color: var(--td-text-color-secondary);
-}
-.settings-section__extra {
-  flex-shrink: 0;
 }
 .settings-section__body {
   border: 1px solid var(--td-border-level-1-color);

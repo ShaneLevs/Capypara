@@ -93,7 +93,7 @@ struct TrayAnchor {
     height: f64,
 }
 
-/// 客户端偏好（设置 → 客户端）。放在 DB 之外，因为 macOS 的 Dock 图标状态
+/// 客户端偏好（设置 → 外观与通用 → 客户端）。放在 DB 之外，因为 macOS 的 Dock 图标状态
 /// 必须在 sidecar 就绪前、创建主窗口前读出来。
 #[derive(Serialize, Deserialize, Default)]
 #[serde(rename_all = "camelCase", default)]
@@ -132,7 +132,7 @@ fn write_client_prefs(prefs: &ClientPrefs) -> Result<(), String> {
     std::fs::rename(&tmp, client_prefs_path()).map_err(|e| format!("写入客户端设置失败: {e}"))
 }
 
-/// 设置 → 关于 → 自动更新。进度存在 Rust 侧，前端在安装命令执行期间轮询。
+/// 设置 → 关于与更新 → 自动更新。进度存在 Rust 侧，前端在安装命令执行期间轮询。
 #[derive(Default)]
 struct UpdateState {
     progress: Mutex<UpdateProgress>,
@@ -1138,7 +1138,7 @@ fn tray_popup_hide(app: tauri::AppHandle) {
     hide_popup_window(&app);
 }
 
-/// 设置 → 客户端 → 开机自启：当前是否已注册（以系统里的实际状态为准，不另存 DB）。
+/// 设置 → 外观与通用 → 客户端 → 开机自启：当前是否已注册（以系统里的实际状态为准，不另存 DB）。
 #[tauri::command]
 fn get_autostart(app: tauri::AppHandle) -> Result<bool, String> {
     use tauri_plugin_autostart::ManagerExt;
@@ -1279,7 +1279,7 @@ fn set_autostart(app: tauri::AppHandle, enabled: bool) -> Result<(), String> {
     .map_err(|e| e.to_string())
 }
 
-/// 设置 → 客户端 → 隐藏 Dock 图标（仅 macOS 显示；其他平台恒为 false）。
+/// 设置 → 外观与通用 → 客户端 → 隐藏 Dock 图标（仅 macOS 显示；其他平台恒为 false）。
 #[tauri::command]
 fn get_hide_dock_icon() -> bool {
     read_client_prefs().hide_dock_icon
@@ -1305,7 +1305,7 @@ fn set_hide_dock_icon(app: tauri::AppHandle, enabled: bool) -> Result<(), String
     Ok(())
 }
 
-/// 设置 → 关于 → 检查更新。端点与公钥来自 tauri.conf.json 的 `plugins.updater`。
+/// 设置 → 关于与更新 → 检查更新。端点与公钥来自 tauri.conf.json 的 `plugins.updater`。
 #[tauri::command]
 async fn check_update(app: tauri::AppHandle) -> Result<UpdateCheck, String> {
     let current_version = app.package_info().version.to_string();

@@ -1,5 +1,5 @@
 <script setup>
-import { onBeforeUnmount, watch } from 'vue'
+import { onBeforeUnmount, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { X } from '@lucide/vue'
 import SettingsLayout from './SettingsLayout.vue'
@@ -14,29 +14,66 @@ const props = defineProps({
 const emit = defineEmits(['update:visible', 'update:modelValue'])
 const { t } = useI18n()
 
+// 首次打开后再挂载，关闭时用 v-show 保留子页状态（避免每次重开都重新探测 Agent 安装状态）
+const hasOpened = ref(false)
+
 const close = () => emit('update:visible', false)
 
 const onKeydown = (event) => {
-  if (event.key === 'Escape') close()
+  // 输入法组合态下 Esc 只取消候选词，不关闭弹窗
+  if (event.isComposing || event.keyCode === 229) return
+  if (event.key === 'Escape' || event.code === 'Escape') {
+    event.preventDefault()
+    close()
+  }
+}
+
+// 遮罩层铺满视口，滚轮会冒泡到 document 带动主页面滚动，打开期间锁住 body 滚动
+let prevBodyOverflow = ''
+let scrollLocked = false
+const lockBodyScroll = () => {
+  if (scrollLocked) return
+  prevBodyOverflow = document.body.style.overflow
+  document.body.style.overflow = 'hidden'
+  scrollLocked = true
+}
+const unlockBodyScroll = () => {
+  if (!scrollLocked) return
+  document.body.style.overflow = prevBodyOverflow
+  scrollLocked = false
 }
 
 watch(
   () => props.visible,
   (visible) => {
-    if (visible) window.addEventListener('keydown', onKeydown)
-    else window.removeEventListener('keydown', onKeydown)
+    if (visible) {
+      hasOpened.value = true
+      lockBodyScroll()
+      window.addEventListener('keydown', onKeydown)
+    } else {
+      unlockBodyScroll()
+      window.removeEventListener('keydown', onKeydown)
+    }
   },
   { immediate: true },
 )
 
-onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown))
+onBeforeUnmount(() => {
+  unlockBodyScroll()
+  window.removeEventListener('keydown', onKeydown)
+})
 </script>
 
 <template>
   <Teleport to="body">
     <Transition name="settings-modal">
-      <div v-if="visible" class="settings-overlay" @mousedown.self="close">
-        <div class="settings-modal" role="dialog" aria-modal="true">
+      <div
+        v-if="hasOpened"
+        v-show="visible"
+        class="settings-overlay"
+        @mousedown.self="close"
+      >
+        <div class="settings-modal" role="dialog" aria-modal="true" :aria-label="t('settings.title')">
           <SettingsLayout
             :model-value="modelValue"
             :has-update="hasUpdate"
