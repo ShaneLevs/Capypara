@@ -284,7 +284,9 @@ const createOutputTiming = () => {
         const fallback = Number(fallbackMs);
         return fallback > 0 ? fallback : null;
       }
-      if (activeMs > 0) return activeMs;
+      // 极短回复的增量可能集中在同一毫秒到达，分母过小会把速率放大到失真；
+      // 与实时速率同口径，至少按 MIN_RATE_SPAN_MS 计算。
+      if (activeMs > 0) return Math.max(activeMs, MIN_RATE_SPAN_MS);
       if (excludedGap) return null;
       const fallback = Number(fallbackMs);
       return fallback > 0 ? fallback : null;
