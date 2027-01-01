@@ -13,7 +13,7 @@ import {
 // index.vue 的顶栏 tab 按钮与 pageTitleSuffix 均由本表驱动；文案在 shared/i18n 的 nav.json。
 export const APP_TABS = {
   common: [
-    { key: "config", labelKey: "nav.tab.config", titleKey: "nav.tab.config", icon: DashboardIcon },
+    { key: "config", labelKey: "nav.tab.provider", titleKey: "nav.tab.provider", icon: DashboardIcon },
     { key: "autoroute", labelKey: "nav.tab.gateway", titleKey: "nav.title.gateway", icon: MapRoutePlanningIcon, gatewayDot: true },
     { key: "mcp", labelKey: "nav.tab.mcp", titleKey: "nav.tab.mcp", icon: ServerIcon },
     { key: "skill", labelKey: "nav.tab.skill", titleKey: "nav.tab.skill", icon: BookIcon },

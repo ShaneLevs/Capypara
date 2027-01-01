@@ -2,6 +2,7 @@
   "nav": {
     "tab": {
       "config": "配置",
+      "provider": "供应商",
       "mcp": "MCP",
       "skill": "Skill",
       "plugin": "Plugin",
