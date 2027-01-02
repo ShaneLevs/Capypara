@@ -13,9 +13,21 @@ const pkg = JSON.parse(fs.readFileSync(path.resolve(__dirname, 'package.json'), 
 const IS_APP = process.env.CAPYPARA_TARGET === 'app'
 const OUT_DIR = IS_APP ? 'dist-app' : 'dist'
 const PRELOAD_SRC = path.resolve(__dirname, 'public/preload')
+// 桌面版专属的订阅登录态采集模块。uTools 版改用 uBrowser 登录窗口，这些文件
+// 不能出现在 uTools 的 dist/preload/services 里（否则审核仍能看到本机浏览器
+// Cookie / Keychain / DPAPI 解密代码）。
+const DESKTOP_ONLY_PRELOAD_SERVICE_FILES = [
+  'browser-cookies.js',
+  'browser-localstorage.js',
+  'cookie-worker.js',
+  'localstorage-worker.js',
+  'subscription-capture-desktop.js',
+]
 
-// dev 服务器与生产构建都会写 dist/preload（dev 供 uTools 开发者工具加载 preload），
-// 而生产构建的 prepareOutDir 会清空整个 outDir。两个进程同时删/建同一批目录时，
+// uTools 的 preload 写到 dist/preload（dev 也供 uTools 开发者工具加载）；桌面版
+// 写到 dist-app/preload-desktop，避免 build:app 把桌面专属模块写回 uTools 的
+// dist/preload 里。生产构建的 prepareOutDir 会清空 outDir，两个进程同时删/建
+// 同一批目录时，
 // rmSync 抛 ENOTEMPTY、cpSync 抛 ENOENT 都是这个竞态，重试只能降低概率。
 // 这里用文件锁把两边的写入串行化：构建从 buildStart 一直持有到 closeBundle。
 const RETRYABLE_FS_CODES = new Set(['ENOTEMPTY', 'EBUSY', 'EPERM', 'EACCES', 'EMFILE', 'ENFILE', 'EEXIST'])
@@ -148,6 +160,14 @@ const copyPreloadSource = async (outDir) => {
   for (const name of ['services', 'node_modules']) {
     await replaceDir(path.join(PRELOAD_SRC, name), path.join(outDir, name))
   }
+  if (!IS_APP) {
+    // Vite 的 publicDir 复制会把 public/preload 原样带进 dist；这里在最终产物上
+    // 再清一遍，保证 uTools 包里没有桌面专属采集模块。
+    for (const name of DESKTOP_ONLY_PRELOAD_SERVICE_FILES) {
+      const file = path.join(outDir, 'services', name)
+      if (fs.existsSync(file)) await withFsRetry(() => fs.rmSync(file, { force: true }))
+    }
+  }
   await replaceDir(path.resolve(__dirname, 'shared/i18n'), path.join(outDir, 'shared', 'i18n'))
   // 品牌解析与模型预设匹配同属 preload 运行时依赖（托盘 / 面板的模型图标）：
   // 只复制判定逻辑（*.cjs）与本地覆盖图标（modelLogos/）。
@@ -157,14 +177,18 @@ const copyPreloadSource = async (outDir) => {
 }
 
 function bundlePreloadPlugin() {
-  // 桌面与 uTools 都从 dist/preload 取源码入口；所有目标统一将 electron 交给宿主运行时。
+  // 桌面版从 dist-app/preload-desktop、uTools 从 dist/preload 取源码入口；
+  // 所有目标统一将 electron 交给宿主运行时。
   const preloadExternal = ['electron']
   // 生产构建（build）从 buildStart 一直持锁到 closeBundle，覆盖 Vite 清空 outDir 与公共目录复制。
   // dev 服务器也会触发 buildStart，但它靠 buildPreloadForDev 逐次抢锁，不能在这里长持。
   let buildCommand = 'build'
   let releaseBuildLock = null
   const runPreloadBuild = async () => {
-    const outDir = path.resolve(__dirname, 'dist/preload')
+    const outDir = path.resolve(
+      __dirname,
+      IS_APP ? 'dist-app/preload-desktop' : 'dist/preload',
+    )
     if (!fs.existsSync(outDir)) fs.mkdirSync(outDir, { recursive: true })
     // 自定义窗口 preload 不经过 Vite 的 HTML 入口：单独打成 CJS，供 createBrowserWindow 加载。
     await esbuildBuild({
@@ -219,7 +243,7 @@ function bundlePreloadPlugin() {
     },
     async buildStart() {
       if (buildCommand === 'build') {
-        // 两个发行版都会写 dist/preload，Vite 又会清空各自 outDir，构建期间必须独占，
+        // 两个发行版都会写 preload 输出目录，Vite 又会清空各自 outDir，构建期间必须独占，
         // 否则同时运行的 dev 服务器写 preload 会失败。
         releaseBuildLock = await acquireDistLock()
         await buildPreload()
@@ -240,6 +264,17 @@ function bundlePreloadPlugin() {
         // public/preload 被 Vite 复制进 dist-app 只会白白带上 node_modules。
         if (IS_APP) {
           fs.rmSync(path.resolve(__dirname, 'dist-app/preload'), { recursive: true, force: true })
+        }
+        if (!IS_APP) {
+          const servicesDir = path.resolve(__dirname, 'dist/preload/services')
+          const leaked = DESKTOP_ONLY_PRELOAD_SERVICE_FILES.filter((name) =>
+            fs.existsSync(path.join(servicesDir, name)),
+          )
+          if (leaked.length) {
+            throw new Error(
+              `[preload] uTools 构建仍包含桌面专属订阅采集模块: ${leaked.join(', ')}`,
+            )
+          }
         }
         // 清理构建产物中的 macOS 系统文件（uTools 打包可能拒绝 .DS_Store）
         const walk = (dir) => {

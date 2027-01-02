@@ -1,5 +1,5 @@
 <script setup>
-import { computed, onMounted, ref } from 'vue'
+import { computed, onMounted, onUnmounted, ref } from 'vue'
 import { ConfigProvider } from 'tdesign-vue-next'
 import zhConfig from 'tdesign-vue-next/es/locale/zh_CN'
 import enConfig from 'tdesign-vue-next/es/locale/en_US'
@@ -15,6 +15,24 @@ import { loadModelCatalog, syncModelCatalogOnWindowShow } from './utils/modelCat
 
 const route = ref('')
 const payload = ref('')
+// 托盘 / 快捷面板唤起主窗口时携带的目标页面；Switch 应用后立即清空，
+// 避免下次重新进入插件时又跳到旧目标。
+const navigation = ref(null)
+let navigationSeq = 0
+
+const requestNavigation = (detail) => {
+  if (!detail || !detail.app || !detail.tab) return
+  navigation.value = { app: detail.app, tab: detail.tab, seq: ++navigationSeq }
+  // 主窗口可能停在空白路由（uTools 隐藏期间 / 快捷面板）或别的入口深链。
+  // 统一先进通用配置，让 Switch 挂载后再按 navigation 切到目标页。
+  if (route.value !== 'commonConfig') route.value = 'commonConfig'
+}
+
+const handleNavigate = (event) => requestNavigation(event && event.detail)
+
+const clearNavigation = () => {
+  navigation.value = null
+}
 
 // 解析后的主题（跟随系统 / 固定浅色 / 固定深色）；特效只跟解析结果走
 const { isDark, darkBackgroundEnabled, darkEffect } = useAppearance()
@@ -23,6 +41,7 @@ const { resolvedLocale } = useLocale()
 const tdConfig = computed(() => (resolvedLocale.value === 'en-US' ? enConfig : zhConfig))
 
 onMounted(() => {
+  window.addEventListener('capypara-navigate', handleNavigate)
   window.utools.onPluginEnter((action) => {
     route.value = action.code
     payload.value = action.payload || ''
@@ -42,6 +61,10 @@ onMounted(() => {
   }
   document.addEventListener('visibilitychange', syncCatalogOnShow)
   window.addEventListener('focus', syncCatalogOnShow)
+})
+
+onUnmounted(() => {
+  window.removeEventListener('capypara-navigate', handleNavigate)
 })
 </script>
 
@@ -109,6 +132,6 @@ onMounted(() => {
       :opacity="1"
       :light-mode="false"
     />
-    <Switch v-if="['claudeConfig', 'opencodeConfig', 'piConfig', 'ompConfig', 'codexConfig', 'kimiConfig', 'minimaxConfig', 'qoderConfig', 'zcodeConfig', 'hermesConfig', 'dshConfig', 'grokConfig', 'clineConfig', 'commandcodeConfig', 'commonConfig', 'installClaudeSkill', 'installOpencodeSkill', 'installCommonSkill', 'installPiExtension', 'installCommandCodeSkill', 'switchSkillScene'].includes(route)" :route="route" :payload="payload" />
+    <Switch v-if="['claudeConfig', 'opencodeConfig', 'piConfig', 'ompConfig', 'codexConfig', 'kimiConfig', 'minimaxConfig', 'qoderConfig', 'zcodeConfig', 'hermesConfig', 'dshConfig', 'grokConfig', 'clineConfig', 'commandcodeConfig', 'commonConfig', 'installClaudeSkill', 'installOpencodeSkill', 'installCommonSkill', 'installPiExtension', 'installCommandCodeSkill', 'switchSkillScene'].includes(route)" :route="route" :payload="payload" :navigation="navigation" @navigation-consumed="clearNavigation" />
   </ConfigProvider>
 </template>

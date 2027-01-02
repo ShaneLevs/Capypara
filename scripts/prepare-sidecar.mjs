@@ -12,10 +12,13 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url))
 const root = path.resolve(__dirname, '..')
 
 const dest = path.join(root, 'src-tauri/resources/sidecar')
+// 桌面版 preload 单独输出到 dist-app/preload-desktop，避免 build:app 把
+// 桌面专属采集模块写回 uTools 的 dist/preload。
+const preloadDir = path.join(root, 'dist-app/preload-desktop')
 
 const files = [
   // preload 源码入口（services/ 与 node_modules 在下面整体复制）
-  [path.join(root, 'dist/preload/services.js'), 'services.js'],
+  [path.join(preloadDir, 'services.js'), 'services.js'],
   // sidecar 自身
   [path.join(root, 'desktop/sidecar/server.js'), 'server.js'],
   [path.join(root, 'desktop/sidecar/utools-shim.js'), 'utools-shim.js'],
@@ -36,7 +39,7 @@ fs.mkdirSync(dest, { recursive: true })
 
 for (const [src, name] of files) {
   if (!fs.existsSync(src)) {
-    console.error(`[prepare-sidecar] 缺少 ${src}；请先执行 npm run build 生成 dist/preload`)
+    console.error(`[prepare-sidecar] 缺少 ${src}；请先执行 npm run build:app 生成 dist-app/preload-desktop`)
     process.exit(1)
   }
   fs.copyFileSync(src, path.join(dest, name))
@@ -46,12 +49,12 @@ for (const [src, name] of files) {
 
 // preload 现在按源码模块加载：services.js 会 require ./services/* 和随包 node_modules。
 for (const [src, name] of [
-  [path.join(root, 'dist/preload/services'), 'services'],
-  [path.join(root, 'dist/preload/node_modules'), 'node_modules'],
-  [path.join(root, 'dist/preload/shared'), 'shared'],
+  [path.join(preloadDir, 'services'), 'services'],
+  [path.join(preloadDir, 'node_modules'), 'node_modules'],
+  [path.join(preloadDir, 'shared'), 'shared'],
 ]) {
   if (!fs.existsSync(src)) {
-    console.error(`[prepare-sidecar] 缺少 ${src}；请先执行 npm run build 生成 dist/preload`)
+    console.error(`[prepare-sidecar] 缺少 ${src}；请先执行 npm run build:app 生成 dist-app/preload-desktop`)
     process.exit(1)
   }
   fs.rmSync(path.join(dest, name), { recursive: true, force: true })

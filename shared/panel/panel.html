@@ -3287,7 +3287,7 @@
   subsRefresh.addEventListener('click', refreshAllSubs)
 
   subsManage.addEventListener('click', () => {
-    invokeAction('show-main').catch((error) => diag('panel-action', error))
+    invokeAction('manage-subscriptions').catch((error) => diag('panel-action', error))
   })
 
   categoriesEl.addEventListener('click', (event) => {

@@ -1,42 +1,98 @@
-// uTools 与桌面版共用 ~/.capypara 本地文档库：先于其它 service 模块执行，
-// 让 config / i18n / 统计等全部走同一份数据。
+// 桌面版与 uTools 版共用本地专属数据（统计、订阅凭证、偏好等）的 ~/.capypara/db；
+// uTools 版的可移植配置直接读写 utools.db（由 uTools 账号同步），不再写本地库。
 // 单测与 usage-worker 不走本入口，仍使用注入的 window.utools.db（见 services/db.js）。
+
+const IS_DESKTOP = !!globalThis.__CAPYPARA_DESKTOP__;
+const { LOCAL_MIGRATE_MARKER_ID } = require("./services/portable-docs");
+
+const hasLegacyLocalDocs = (localDb) => {
+  const legacy = require("./services/legacy");
+  return (localDb.allDocs() || []).some((doc) => {
+    if (!doc || typeof doc._id !== "string") return false;
+    return legacy.LEGACY_DOC_ID_PREFIXES.some((prefix) => doc._id.startsWith(prefix));
+  });
+};
+
+// uTools 重新使用 ~/.capypara 后，只有检测到旧文档 ID 才做一次本地专属数据迁移；
+// 迁移成功后写标记，后续启动不再扫描。迁移只走 local-db，不经过 split 视图，
+// 避免把 utools.db 里的可移植文档也带进来。没有旧 ID 时只写标记，不跑迁移。
+const migrateLocalLegacyDataOnce = (localDb) => {
+  try {
+    if (localDb.get(LOCAL_MIGRATE_MARKER_ID)) return;
+    if (!hasLegacyLocalDocs(localDb)) {
+      localDb.putForce({
+        _id: LOCAL_MIGRATE_MARKER_ID,
+        doneAt: Date.now(),
+        reason: "no-legacy",
+      });
+      return;
+    }
+    require("./services/db-migrate").migrateLegacyData({ localOnly: true });
+    // 迁移后仍残留旧 ID（例如写入失败）时不写标记，下次启动重试。
+    if (hasLegacyLocalDocs(localDb)) return;
+    try {
+      localDb.repairDocFileNames();
+    } catch (e) {
+      console.error("[local-db] uTools 本地文档文件名归一失败", e);
+    }
+    localDb.putForce({
+      _id: LOCAL_MIGRATE_MARKER_ID,
+      doneAt: Date.now(),
+      reason: "migrated",
+    });
+  } catch (e) {
+    console.error("[db-migrate] uTools 本地旧数据迁移失败", e);
+  }
+};
+
 try {
   const localDb = require("./services/local-db");
+  if (!IS_DESKTOP) {
+    globalThis.__CAPYPARA_UTOOLS_SPLIT__ = true;
+  }
   localDb.getNativeId(); // 触发目录创建并验证可写
   globalThis.__CAPYPARA_USE_LOCAL_DB__ = true;
-  // 先改名再读：2.x 的旧前缀文档要在本机库被其它模块读到之前换成 *
-  // （Rust 侧已把数据目录整体搬到 ~/.capypara，这里只处理文档 ID）。
-  // 必须在上面的标记之后跑：db() 据此指向本机库，不会去删 uTools 宿主 DB。
-  try {
-    require("./services/db-migrate").migrateLegacyData();
-  } catch (e) {
-    console.error("[db-migrate] 启动期迁移失败", e);
-  }
-  // 改名只改 _id，文件名要跟着搬：把目录里名字与 _id 不匹配的历史文件归一到规范名，
-  // 否则 allDocs() 会把旧文件名当成第二份文档读出来。幂等，跑一次即可。
-  try {
-    require("./services/local-db").repairDocFileNames();
-  } catch (e) {
-    console.error("[local-db] 文档文件名归一失败", e);
+  if (!IS_DESKTOP) migrateLocalLegacyDataOnce(localDb);
+  if (IS_DESKTOP) {
+    // 先改名再读：2.x 的旧前缀文档要在本机库被其它模块读到之前换成 *
+    // （Rust 侧已把数据目录整体搬到 ~/.capypara，这里只处理文档 ID）。
+    try {
+      require("./services/db-migrate").migrateLegacyData();
+    } catch (e) {
+      console.error("[db-migrate] 启动期迁移失败", e);
+    }
+    // 改名只改 _id，文件名要跟着搬：把目录里名字与 _id 不匹配的历史文件归一到规范名，
+    // 否则 allDocs() 会把旧文件名当成第二份文档读出来。幂等，跑一次即可。
+    try {
+      localDb.repairDocFileNames();
+    } catch (e) {
+      console.error("[local-db] 文档文件名归一失败", e);
+    }
   }
   if (typeof window !== "undefined") {
-    // 渲染层 DB 也走 db.js 的存储策略分流：本地专属文档永远不落到 utools.db
+    // 渲染层 DB 也走 db.js 的存储策略分流：uTools 版可移植文档进宿主库，
+    // 本地专属文档进 ~/.capypara 本地库。
     window.capyparaDb = require("./services/renderer-db").createRendererDb(
       require("./services/db").rendererBackend,
     );
   }
-  // uTools 旧宿主 DB → 共享库（桌面 sidecar 会按 __CAPYPARA_DESKTOP__ 跳过）
-  var utoolsImportResult = require("./services/db-import").importUtoolsData();
-  // 换过文档 ID 前缀后，云端可能只剩别的设备留下的旧前缀可移植文档：单向导入一次
-  try {
-    require("./services/db-import").importLegacyCloudDocs();
-  } catch (e) {
-    console.error("[db-import] 云端旧前缀文档导入失败", e);
+  if (IS_DESKTOP) {
+    // 桌面 sidecar 会按 __CAPYPARA_DESKTOP__ 跳过导入，保留调用以兼容旧入口。
+    try {
+      require("./services/db-import").importUtoolsData();
+    } catch (e) {
+      console.error("[db-import] 宿主文档导入失败", e);
+    }
+    try {
+      require("./services/db-import").importLegacyCloudDocs();
+    } catch (e) {
+      console.error("[db-import] 云端旧前缀文档导入失败", e);
+    }
   }
 } catch (error) {
-  console.error("[local-db] 初始化失败，本地专属数据（订阅凭证、用量统计/缓存等）暂停写入，仅同步配置可回退到 uTools DB:", error);
+  console.error("[local-db] 初始化失败，uTools 版本地专属数据（订阅凭证、用量统计/缓存等）暂停写入，可移植配置仍可使用 utools.db:", error);
   globalThis.__CAPYPARA_USE_LOCAL_DB__ = false;
+  if (!IS_DESKTOP) globalThis.__CAPYPARA_UTOOLS_SPLIT__ = true;
   if (typeof window !== "undefined") {
     window.capyparaDb = require("./services/renderer-db").createRendererDb(
       require("./services/db").rendererBackend,
@@ -79,8 +135,16 @@ const commands = require("./services/commands");
 const i18n = require("./services/i18n");
 const autoroute = require("./services/autoroute");
 const subscriptions = require("./services/subscriptions");
+if (!IS_DESKTOP) {
+  // uTools 版：登录态只从插件自己的 uBrowser 登录窗口读取。桌面版由 sidecar
+  // 在装载后注册本机浏览器采集 provider。
+  try {
+    require("./services/subscription-capture-utools").register(subscriptions);
+  } catch (e) {
+    console.error("[subscriptions] uTools 登录窗口初始化失败", e);
+  }
+}
 const dbMigrate = require("./services/db-migrate");
-const utoolsSync = require("./services/utools-sync");
 const agentInfo = require("./services/agent-info");
 const panel = require("./services/panel");
 const panelSupport = require("./services/panel-support");
@@ -914,8 +978,9 @@ window.services = {
   // 平台登录态 / 浏览器 localStorage 凭证探测：只返回是否命中与浏览器名，不返回明文
   probeSubscriptionPlatformToken: subscriptions.probePlatformToken,
   // 浏览器清单之外的兜底：让用户手选浏览器数据目录（返回校验结果，UI 存进 cookieDirs）
-  pickSubscriptionCookieDir: subscriptions.pickCookieDir,
+  // 桌面专属；uTools 版没有本机浏览器目录可选，因此不在共享出口里。
   openSubscriptionLogin: subscriptions.openLogin,
+  getSubscriptionCaptureCapabilities: subscriptions.getCaptureCapabilities,
   // 余额型卡片翻月：只拉指定月份的每日金额（当前月之外的月份按需请求）
   fetchSubscriptionMonth: subscriptions.fetchSubscriptionMonth,
   // 桌面版托盘菜单用：只读缓存快照（不联网），文案已在 sidecar 侧本地化
@@ -926,9 +991,6 @@ window.services = {
   handleQuickPanelEnter: (action) => {
     if (panelSupport.isSupported()) panel.handleEnter(action)
   },
-  // uTools 跨设备同步：定时轮询只读检查并提示差异，只有手动同步/用户主动保存才写宿主同步库
-  getUtoolsSyncStatus: utoolsSync.getStatus,
-  syncUtoolsNow: utoolsSync.manualSync,
 };
 
 // 静态允许清单是 window.services 的唯一对外边界：构建期检查会比对这里实际挂出的键。
@@ -950,9 +1012,14 @@ try {
 // 覆盖 uTools 重启 / 插件更新 / 开发者工具重新导入后静态指令（plugin.json
 // features）回归的场景：停用的 agent 命令在插件装载/进入后即被移除。
 const syncLifecycle = () => {
-  // 必须最先跑：把历史两代命名的文档 ID / 密文都迁移完，
-  // 后面所有读库才是新 ID
-  try { dbMigrate.migrateLegacyData(); } catch (e) { console.error("[db-migrate] 迁移失败", e); }
+  const split = globalThis.__CAPYPARA_UTOOLS_SPLIT__ === true;
+  // 桌面版必须最先跑：把历史两代命名的文档 ID / 密文都迁移完，
+  // 后面所有读库才是新 ID。uTools 版的一次性本地旧数据迁移已在启动期
+  // 按 utools_local_migrate_v1 标记处理，这里不再重复跑，避免通过 split
+  // 视图碰到 utools.db 里的可移植文档。
+  if (!split) {
+    try { dbMigrate.migrateLegacyData(); } catch (e) { console.error("[db-migrate] 迁移失败", e); }
+  }
   // 生效中的 Skill 分类在每次装载/进入时重新落实，防止外部安装/手动移动目录绕过并集
   try { common.enforceActiveSkillCategories(); } catch (e) { console.error("[skill-category] 应用生效分类失败", e); }
   try { commands.initFromDb(); } catch (e) { console.error("[commands] 启停指令同步失败", e); }
@@ -961,20 +1028,6 @@ const syncLifecycle = () => {
   try { modelCatalog.maybeRefreshModelCatalog(); } catch (e) { console.error("[model-catalog] 自动刷新失败", e); }
   // 网关下发协议按 agent 能力 + 优先级决定；升级后把仍是旧协议的托管 agent 重建一次（刷新接管指纹）
   try { dispatch.syncGatewayProtocols(); } catch (e) { console.error("[dispatch] 网关协议迁移失败", e); }
-  // uTools 版：可移植文档双写 utools.db，并在云端拉取完成后与本地库对账。
-  // 桌面 sidecar 没有 uTools DB，start 内部会直接返回 false。
-  try {
-    utoolsSync.start({
-      cloudPending: !!(utoolsImportResult && utoolsImportResult.cloudPending),
-      reimport: () => {
-        // 云端拉取完成后补跑：uTools 宿主库全量重扫（含旧前缀机器档/可移植档），再清理旧档
-        require("./services/db-import").importUtoolsData(true);
-        require("./services/db-import").importLegacyCloudDocs();
-      },
-    });
-  } catch (e) {
-    console.error("[utools-sync] 启动失败", e);
-  }
 };
 if (panelSupport.isSupported()) {
   panel.init();

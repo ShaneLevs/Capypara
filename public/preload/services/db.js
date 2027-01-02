@@ -11,7 +11,16 @@
 //     读取视为不存在、写入抛 LOCAL_DB_UNAVAILABLE（调用方暂停保存并提示用户）。
 //   - 未设置（单测 / usage-worker 直接 require service 模块）：沿用注入的
 //     `window.utools.db`（内存 mock / worker 写队列 stub），保持既有测试语义。
-const { isPortableDoc, isLocalOnlyDoc, isSyncDoc } = require('./portable-docs')
+const nodeCrypto = require('node:crypto')
+const {
+  isPortableDoc,
+  isLocalOnlyDoc,
+  isSyncDoc,
+  isBookkeepingDoc,
+  SYNC_KEY_ID,
+} = require('./portable-docs')
+const { restoreMirrorDoc, mirrorPayload, hasSyncCiphertext } = require('./portable-sanitize')
+const syncKeyStore = require('./sync-key')
 
 const LOCAL_UNAVAILABLE_CODE = 'local_db_unavailable'
 
@@ -39,7 +48,112 @@ const hostDb = () => {
   return null
 }
 
+// uTools 版：可移植文档直接读写 utools.db（由 uTools 账号同步），本地专属文档
+// 仍写本机库（插件本地目录）。桌面版不设这个标记，继续全部走 ~/.capypara。
+const splitMode = () => require('./legacy').readGlobal('utoolsSplit') === true
+
+const hostSyncKey = (host) => {
+  try {
+    const doc = host.get(SYNC_KEY_ID)
+    return doc ? syncKeyStore.normalizeKey(doc.key) : null
+  } catch (e) {
+    return null
+  }
+}
+
+const ensureHostSyncKey = (host) => {
+  const existing = hostSyncKey(host)
+  if (existing) return existing
+  const key = nodeCrypto.randomBytes(32)
+  let res
+  try {
+    res = host.put({
+      _id: SYNC_KEY_ID,
+      key: key.toString('hex'),
+      createdAt: Date.now(),
+      updatedAt: Date.now(),
+    })
+  } catch (e) {
+    throw new Error(`创建同步密钥失败: ${e.message || e}`)
+  }
+  if (res && res.error) {
+    if (res.name === 'conflict') {
+      const retry = hostSyncKey(host)
+      if (retry) return retry
+    }
+    throw new Error(`创建同步密钥失败: ${res.message || res.name || 'unknown'}`)
+  }
+  return key
+}
+
+// 宿主里的可移植文档是镜像形态（敏感字段为 s1: 共享密钥密文），应用层需要本地形态。
+const readHostPortable = (id) => {
+  const host = hostDb()
+  if (!host) throw localUnavailableError(id)
+  const doc = host.get(id)
+  if (!doc) return null
+  const key = hostSyncKey(host)
+  if (!key) {
+    if (hasSyncCiphertext(doc)) {
+      console.error(`[db] 可移植文档 ${id} 含同步密文，但 utools.db 缺少 sync_key，暂时无法解密`)
+    }
+    return doc
+  }
+  try {
+    return restoreMirrorDoc(doc, key)
+  } catch (e) {
+    console.error(`[db] 解密可移植文档 ${id} 失败: ${e.message || e}`)
+    return doc
+  }
+}
+
+const putHostPortable = (doc) => {
+  const host = hostDb()
+  const id = doc && typeof doc === 'object' ? doc._id : undefined
+  if (!host) throw localUnavailableError(id)
+  const key = ensureHostSyncKey(host)
+  const payload = mirrorPayload(doc, { key })
+  const doPut = () => {
+    const cur = host.get(payload._id)
+    if (cur && cur._rev) payload._rev = cur._rev
+    else delete payload._rev
+    try {
+      return host.put(payload)
+    } catch (e) {
+      return { error: true, name: 'exception', message: e.message || String(e) }
+    }
+  }
+  let res = doPut()
+  if (res && res.error && res.name === 'conflict') res = doPut()
+  return res
+}
+
+const removeHostPortable = (id, rev) => {
+  const host = hostDb()
+  if (!host) throw localUnavailableError(id)
+  let cur = host.get(id)
+  if (!cur) return { ok: true }
+  try {
+    let res = host.remove(id, rev || cur._rev)
+    if (res && res.error && res.name === 'conflict') {
+      cur = host.get(id)
+      if (cur && cur._rev) res = host.remove(id, cur._rev)
+    }
+    return res
+  } catch (e) {
+    return { error: true, name: 'exception', message: e.message || String(e) }
+  }
+}
+
 const backendFor = (id) => {
+  if (splitMode()) {
+    if (isPortableDoc(id)) {
+      const host = hostDb()
+      if (host) return host
+      throw localUnavailableError(id)
+    }
+    return local().db
+  }
   const state = localState()
   if (state === true) return local().db
   if (state === false) {
@@ -74,6 +188,10 @@ const get = (id) => {
   const key = String(id)
   // 本地库不可用时，本地专属文档不允许从宿主同步库读出旧数据（视为不存在）
   if (localState() === false && isLocalOnlyDoc(key)) return null
+  if (splitMode()) {
+    if (isPortableDoc(key)) return readHostPortable(key)
+    return local().db.get(key)
+  }
   return backendFor(key).get(key)
 }
 
@@ -81,6 +199,10 @@ const put = (doc) => {
   const id = doc && typeof doc === 'object' ? doc._id : undefined
   const key = typeof id === 'string' ? id : ''
   if (localState() === false && !isSyncDoc(key)) throw localUnavailableError(key)
+  if (splitMode()) {
+    if (isPortableDoc(key)) return putHostPortable(doc)
+    return local().db.put(doc)
+  }
   return backendFor(key).put(doc)
 }
 
@@ -88,10 +210,51 @@ const remove = (idOrDoc, rev) => {
   const isDoc = idOrDoc && typeof idOrDoc === 'object'
   const key = String(isDoc ? idOrDoc._id : idOrDoc || '')
   if (localState() === false && !isSyncDoc(key)) throw localUnavailableError(key)
+  if (splitMode()) {
+    if (isPortableDoc(key)) return removeHostPortable(key, rev)
+    return local().db.remove(idOrDoc, rev)
+  }
   return backendFor(key).remove(idOrDoc, rev)
 }
 
+const allDocsSplit = (arg) => {
+  const host = hostDb()
+  if (!host) throw localUnavailableError('')
+  const key = hostSyncKey(host)
+  const hostDocs = (host.allDocs() || [])
+    .filter((doc) => doc && isPortableDoc(doc._id))
+    .map((doc) => {
+      if (!key) {
+        if (hasSyncCiphertext(doc)) {
+          console.error(`[db] 可移植文档 ${doc._id} 含同步密文，但 utools.db 缺少 sync_key，暂时无法解密`)
+        }
+        return doc
+      }
+      try {
+        return restoreMirrorDoc(doc, key)
+      } catch (e) {
+        console.error(`[db] 解密可移植文档 ${doc._id} 失败: ${e.message || e}`)
+        return doc
+      }
+    })
+  const localDocs = localState() === true
+    ? (local().db.allDocs() || []).filter(
+        (doc) => doc && !isPortableDoc(doc._id) && !isBookkeepingDoc(doc._id),
+      )
+    : []
+  const docs = [...localDocs, ...hostDocs]
+  if (Array.isArray(arg)) {
+    const ids = new Set(arg.map(String))
+    return docs.filter((doc) => ids.has(doc._id))
+  }
+  if (typeof arg === 'string' && arg) {
+    return docs.filter((doc) => doc._id.startsWith(arg))
+  }
+  return docs
+}
+
 const allDocs = (arg) => {
+  if (splitMode()) return allDocsSplit(arg)
   const state = localState()
   if (state === true) return local().db.allDocs(arg)
   const host = hostDb()
@@ -111,6 +274,11 @@ const allDocs = (arg) => {
 const putForce = (doc) => {
   const id = doc && typeof doc === 'object' ? doc._id : undefined
   const key = typeof id === 'string' ? id : ''
+  if (splitMode()) {
+    if (isPortableDoc(key)) return putHostPortable(doc)
+    if (localState() === false) throw localUnavailableError(key)
+    return local().putForce(doc)
+  }
   if (localState() === false) {
     if (!isSyncDoc(key)) throw localUnavailableError(key)
     const host = hostDb()

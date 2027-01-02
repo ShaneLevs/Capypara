@@ -135,6 +135,8 @@ const ENV_CURRENT = {
 const GLOBAL_CURRENT = {
   desktop: '__CAPYPARA_DESKTOP__',
   useLocalDb: '__CAPYPARA_USE_LOCAL_DB__',
+  // uTools 版：可移植文档直接读写 utools.db，本地专属文档写插件本地目录。
+  utoolsSplit: '__CAPYPARA_UTOOLS_SPLIT__',
   home: '__CAPYPARA_HOME__',
   port: '__CAPYPARA_PORT__',
   token: '__CAPYPARA_TOKEN__',

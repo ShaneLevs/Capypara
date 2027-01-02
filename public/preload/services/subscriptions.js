@@ -24,8 +24,6 @@ const os = require('node:os')
 const path = require('node:path')
 const https = require('node:https')
 const crypto = require('./crypto')
-const { inspectDir } = require('./browser-cookies')
-const { createWorkerRunner, resolveWorkerPath } = require('./worker-runner')
 const { t } = require('./i18n')
 const legacy = require('./legacy')
 const { assertSafeUrl, safeLookup } = require('./net-guard')
@@ -37,6 +35,10 @@ const core = require('./providers/core')
 const { ADAPTERS: EXTRA_ADAPTERS } = require('./providers')
 
 const DOC_PREFIX = 'subscriptions_'
+// 浏览器登录态采集由宿主各自注入：桌面版走本机浏览器读取，uTools 版走 uBrowser
+// 登录窗口。共享层只调用 provider，不直接依赖任何浏览器采集模块；这样 uTools
+// 包里不会带桌面专属的读取/解密代码。
+let captureProvider = null
 // 订阅凭证只存本地库（local-only），永不参与 uTools 同步；本地库不可用时暂停保存并提示用户
 const ERR_LOCAL_UNAVAILABLE = 'local_unavailable'
 
@@ -77,7 +79,7 @@ const ERR_PLATFORM_TOKEN_MISSING = 'platform_token_missing'
 const ERR_PLATFORM_TOKEN_EXPIRED = 'platform_token_expired'
 // 用户粘贴的平台登录态认不出（空串 / 截断 JSON / value 不是字符串）
 const ERR_INVALID_PLATFORM_TOKEN = 'invalid_platform_token'
-// Cookie 扫描超过上限（钥匙串授权框没人点等），UI 给「稍后重试」，不当成没登录
+// 采集超过上限，UI 给「稍后重试」，不当成没登录
 const ERR_TIMEOUT = 'timeout'
 
 const makeError = (code, message, extra) => Object.assign(new Error(message), { code, ...extra })
@@ -120,9 +122,22 @@ const displayHost = (value) => {
   }
 }
 
-// 原生确认框里展示的「目标站点」清单：只列声明了浏览器读取目标（Cookie 主机或 localStorage 来源）的适配器。
+// 原生确认框里展示的「目标站点」清单：
+//   桌面版 —— 声明了浏览器读取目标（Cookie 主机或 localStorage 来源）的适配器；
+//   uTools 版 —— 声明了插件登录窗口可采集目标的适配器。
 const consentTargetsText = () => {
   const lines = []
+  if (captureProvider && captureProvider.mode === 'login-window') {
+    for (const adapter of Object.values(ADAPTERS)) {
+      const canCapture = ['canCaptureCookie', 'canCapturePlatformToken', 'canCaptureCredential'].some(
+        (name) => typeof captureProvider[name] === 'function' && captureProvider[name](adapter),
+      )
+      if (!canCapture) continue
+      const host = displayHost(adapter.loginUrl || '')
+      if (host) lines.push(`${providerLabelOf(adapter.id)}: ${host}`)
+    }
+    return lines.length ? lines.join('\n') : t('service.subscription.consentConfirmNoTargets')
+  }
   for (const adapter of Object.values(ADAPTERS)) {
     const hosts = []
     if (!adapter.manualCookieOnly && Array.isArray(adapter.cookieHosts) && adapter.cookieHosts.length &&
@@ -149,7 +164,11 @@ const requestSubscriptionConsent = async () => {
   if (consentRequestPromise) return consentRequestPromise
   consentRequestPromise = (async () => {
     const title = t('service.subscription.consentConfirmTitle')
-    const message = t('service.subscription.consentConfirmMessage', {
+    const messageKey =
+      captureProvider && captureProvider.mode === 'login-window'
+        ? 'service.subscription.consentConfirmMessageLoginWindow'
+        : 'service.subscription.consentConfirmMessage'
+    const message = t(messageKey, {
       targets: consentTargetsText(),
     })
     const confirmed = await confirmNative(title, message)
@@ -479,7 +498,7 @@ const deepseek = {
   // 平台登录态可选：没有它只显示余额与峰谷，不报错
   platformToken: true,
   // 平台登录态不在 Cookie 里，而是 platform.deepseek.com 的 localStorage 键 `userToken`
-  // （值是 `{"value":"…"}`），所以走 localStorage 读取，不碰钥匙串
+  // （值是 `{"value":"…"}`），所以走 localStorage 读取
   localStorageOrigins: ['platform.deepseek.com'],
   localStorageKeys: ['userToken'],
 
@@ -800,7 +819,7 @@ for (const adapter of EXTRA_ADAPTERS) {
 // 新增适配器（来自 providers/）不定义 cookieHosts / platformToken，走统一的 ctx 调用
 const isExtraAdapter = (adapter) => !!adapter && !LEGACY_ADAPTERS[adapter.id]
 // API Key 型新增适配器的主凭证在浏览器 localStorage 里（如 Wylon 的控制台登录态）：
-// 可异步扫描本机浏览器读取，并在刷新失败 / 缺失时自动回读最新登录态
+// 可由宿主 provider 异步读取，并在刷新失败 / 缺失时自动回读最新登录态
 const adapterHasLocalStorageCredential = (adapter) =>
   isExtraAdapter(adapter) &&
   (adapter.authKind || AUTH_COOKIE) === AUTH_API_KEY &&
@@ -835,13 +854,13 @@ const getProviders = () =>
     loginUrl: a.loginUrl,
     authKind: a.authKind || AUTH_COOKIE,
     optionalPlatformToken: !!a.platformToken,
-    // 平台登录态能否从本机浏览器直接读（DeepSeek 的 userToken 存在 localStorage 里）
+    // 平台登录态能否由当前宿主的 provider 读取（DeepSeek 的 userToken 存在 localStorage 里）
     discoverablePlatformToken: !!(
       a.platformToken &&
       Array.isArray(a.localStorageKeys) &&
       a.localStorageKeys.length
     ),
-    // 主凭证能否从本机浏览器 localStorage 直接读（如 Wylon 的控制台登录态）
+    // 主凭证能否由当前宿主的 provider 读取（如 Wylon 的控制台登录态）
     discoverableCredential: adapterHasLocalStorageCredential(a),
     extraFields: Array.isArray(a.extraFields)
       ? a.extraFields.map((f) => ({
@@ -853,8 +872,13 @@ const getProviders = () =>
           options: Array.isArray(f.options) ? f.options : undefined,
         }))
       : [],
-    // 可自动从本机客户端读取凭证（如 Cline）：UI 可少一步「粘贴 Key」
-    discoverable: typeof a.discover === 'function',
+    // 可自动从本机客户端读取凭证（如 Cline）：只有注册了对应采集 provider 的宿主才可用。
+    // uTools 版只走插件登录窗口，不读取本机其他应用的登录态。
+    discoverable: !!(
+      captureProvider &&
+      typeof captureProvider.canDiscover === 'function' &&
+      captureProvider.canDiscover(a)
+    ),
     // 只能手动粘贴整条 Cookie（如 Alibaba 控制台）：UI 不显示自动读取 / 选择目录
     manualCookieOnly: !!a.manualCookieOnly,
     // 主凭证输入框的文案（例如 Volcengine 填的是 AccessKey ID，不是 API Key）
@@ -968,7 +992,7 @@ const publicItem = (item, now = Date.now()) => {
     cookieSource: item.cookieSource || '',
     // 由通用配置自动关联的条目：记录来源供应商名，UI 据此提示「去通用配置改 Key」
     commonProvider: item.commonProvider || '',
-    // 用户手选的浏览器数据目录（不是敏感信息，回给 UI 才能显示/移除）
+    // 桌面版用户手选的浏览器数据目录（不是敏感信息，回给 UI 才能显示/移除）
     cookieDirs: normalizeDirs(item.cookieDirs),
     snapshot: withLivePeak(snapshot, now),
     lastError: item.lastError || '',
@@ -1138,7 +1162,7 @@ const fetchSubscriptionMonth = async ({ id, year, month } = {}) => {
 
 const newId = () => `sub_${Date.now().toString(36)}${Math.random().toString(36).slice(2, 7)}`
 
-// 用户手选的浏览器数据目录：去空、去重、最多 8 条（多余的无意义，且每条都会多试一次钥匙串）
+// 桌面版用户手选的浏览器数据目录：去空、去重、最多 8 条
 // 手选目录允许来自 pickCookieDir 的系统文件选择器，或位于已知浏览器数据根目录内；
 // 渲染层不能凭字符串直接指向任意本机目录。
 let approvedCookieDirs = new Set()
@@ -1321,8 +1345,12 @@ const adapterCtx = () => ({
 
 // discover 出错不应让整条订阅失败：当作没有发现凭证，走「需要填 Key」的提示
 const safeDiscover = (adapter, extra) => {
+  if (!captureProvider || typeof captureProvider.discover !== 'function') return null
+  if (typeof captureProvider.canDiscover === 'function' && !captureProvider.canDiscover(adapter)) {
+    return null
+  }
   try {
-    return adapter.discover(extra) || null
+    return captureProvider.discover(adapter, extra) || null
   } catch (e) {
     console.warn('[subscriptions] 自动发现凭证失败:', e && e.message)
     return null
@@ -1426,7 +1454,7 @@ const refreshOne = async (item) => {
         )
         return { snapshot: { ...snapshot, fetchedAt: Date.now() }, renewedCredential }
       } catch (e) {
-        // 存储的登录态失效时（refreshToken 被网页控制台轮换 / 过期），自动回读本机浏览器
+        // 存储的登录态失效时（refreshToken 被网页控制台轮换 / 过期），自动回读 provider
         // 里最新的登录态再试一次；读不到或还是同一份才把原错误抛给 UI。
         if (!e || e.code !== ERR_UNAUTHORIZED || !canAutoRead) throw e
         const captured = await readBrowserCredential()
@@ -1540,7 +1568,7 @@ const refreshAll = async ({ force = false } = {}) => {
 
 // ==================== Cookie 获取 ====================
 
-// 单次扫描上限：钥匙串授权框没人点时，浏览器侧的单个超时是 5s，但连锁等待可能更长。
+// 单次采集上限：桌面版浏览器扫描可能等待系统授权，连锁等待也可能更长。
 // 到点还没回结果就放弃这一轮（返回 timeout），绝不让一条链挂死 UI。
 const CAPTURE_TIMEOUT_MS = 25 * 1000
 // 环境变量只给冒烟测试把 25s 压到毫秒级用，生产不设。
@@ -1553,13 +1581,31 @@ const captureTimeoutMs = () => {
 const CAPTURE_CACHE_TTL_MS = 30 * 1000
 const captureCache = new Map() // cacheKey -> { at, result }
 // 同一 provider 同时只允许一个扫描在跑：后来的请求排队，前一个完成后先看缓存能不能直接复用，
-// 不能才自己再扫（仍然串行）。扫描争抢的是全局资源（钥匙串弹框、sqlite 临时副本），
+// 不能才自己再扫（仍然串行）。桌面版浏览器扫描争抢的是全局资源，
 // 并行只会更慢，还可能出现多个子进程。
 const captureQueues = new Map() // provider -> 队列尾巴（永远不会 reject）
 
 const clearCaptureCache = () => {
   captureCache.clear()
   captureQueues.clear()
+}
+
+// 宿主入口在加载期注册自己的采集实现。切换 provider 时清空旧缓存，
+// 避免把上一套采集方式的成功结果带给另一套。
+const setCaptureProvider = (provider) => {
+  captureProvider = provider && typeof provider === 'object' ? provider : null
+  clearCaptureCache()
+  return captureProvider
+}
+
+const getCaptureCapabilities = () => {
+  const provider = captureProvider
+  return {
+    mode: provider && provider.mode ? provider.mode : 'manual',
+    supportsCustomDirs: !!(provider && provider.supportsCustomDirs),
+    supportsLoginWindow: !!(provider && provider.supportsLoginWindow),
+    supportsAutoRead: !!(provider && (provider.scanCookies || provider.scanLocalStorage)),
+  }
 }
 
 const captureCacheKeyOf = (provider, customDirs, preferredBrowser) =>
@@ -1589,56 +1635,8 @@ const enqueueCapture = (provider, job) => {
   return run
 }
 
-/**
- * 真正的扫描：把参数交给独立的采集 worker 跑（Cookie / localStorage 共用这套通道）。
- * 返回 worker 的原始结果；超时/起进程失败也以普通对象返回，由上层整形。
- */
-const scanWithWorker = (workerFile, payload, label = 'cookie') =>
-  new Promise((resolve) => {
-    let runner = null
-    let settled = false
-    const finish = (value) => {
-      if (settled) return
-      settled = true
-      clearTimeout(timer)
-      try {
-        if (runner) runner.terminate()
-      } catch {
-        /* ignore */
-      }
-      resolve(value)
-    }
-    const timer = setTimeout(() => finish({ timeout: true }), captureTimeoutMs())
-    try {
-      runner = createWorkerRunner(resolveWorkerPath(workerFile), {
-        forceChild: legacy.readEnv('cookieWorkerTransport') === 'child',
-        label,
-      })
-    } catch (e) {
-      finish({ error: `worker_unavailable: ${(e && e.message) || e}` })
-      return
-    }
-    // worker 每任务一个：扫描是一次性的重活，复用线程反而要处理上一次的钥匙串状态
-    runner.on('message', (msg) => {
-      if (!msg || msg.id !== 1) return
-      if (msg.ok) finish(msg.result || {})
-      else finish({ error: msg.error || 'scan_failed' })
-    })
-    runner.on('error', (e) => finish({ error: (e && e.message) || 'worker_error' }))
-    runner.on('exit', (code) => finish({ error: `worker_exit_${code}` }))
-    try {
-      runner.postMessage({ ...payload, id: 1 })
-    } catch (e) {
-      finish({ error: (e && e.message) || 'worker_post_failed' })
-    }
-  })
-
-const scanInWorker = (payload) => scanWithWorker('cookie-worker.js', payload, 'cookie')
-const scanLocalStorageInWorker = (payload) =>
-  scanWithWorker('localstorage-worker.js', payload, 'localstorage')
-
 // 单测注入点：替换「起 worker 跑 findCookies」这一步（不导出给渲染层）。
-// 生产路径永远是 scanInWorker（它自己带超时并会 terminate worker）；注入的假扫描
+// 生产路径永远是宿主注册的 provider；注入的假扫描
 // 也要同样受上限约束，否则测试里一个忘记加超时的假函数就能挂死调用方。
 let captureScanner = null
 let localStorageScanner = null
@@ -1665,20 +1663,29 @@ const withCaptureTimeout = (promise) =>
       },
     )
   })
-const runCaptureScan = (payload) =>
-  captureScanner ? withCaptureTimeout(captureScanner(payload)) : scanInWorker(payload)
-const runLocalStorageScan = (payload) =>
-  localStorageScanner
-    ? withCaptureTimeout(localStorageScanner(payload))
-    : scanLocalStorageInWorker(payload)
+const runCaptureScan = (payload) => {
+  if (captureScanner) return withCaptureTimeout(captureScanner(payload))
+  if (captureProvider && typeof captureProvider.scanCookies === 'function') {
+    return withCaptureTimeout(captureProvider.scanCookies(payload))
+  }
+  return Promise.resolve({ error: 'capture_unavailable' })
+}
+const runLocalStorageScan = (payload) => {
+  if (localStorageScanner) return withCaptureTimeout(localStorageScanner(payload))
+  if (captureProvider && typeof captureProvider.scanLocalStorage === 'function') {
+    return withCaptureTimeout(captureProvider.scanLocalStorage(payload))
+  }
+  return Promise.resolve({ error: 'capture_unavailable' })
+}
 
 /**
- * 从本机浏览器读 Cookie（异步：扫描在独立 worker 里跑，主线程不再被占住）。
+ * 获取 Cookie：桌面版扫描本机浏览器，uTools 版读取插件登录窗口。两边都通过
+ * provider 异步完成，主线程不再被扫描/解密占住。
  *
  * 桌面版 bridge 对返回 Promise 的方法走异步任务通道，所以这里声明成 async 后
  * WebView 只等「函数调用 + 判定 thenable」这一小段；uTools 版直接 await 即可，语义一致。
  *
- * customDirs：用户手选的浏览器数据目录，优先级高于内置清单（读不到时的补救手段）。
+ * customDirs：桌面版用户手选的浏览器数据目录，优先级高于内置清单。
  * preferredBrowser：这条订阅上次命中的浏览器（cookieSource），先试它。
  */
 const captureCookie = async (provider, { customDirs = [], preferredBrowser = '' } = {}) => {
@@ -1693,6 +1700,13 @@ const captureCookie = async (provider, { customDirs = [], preferredBrowser = '' 
   if (adapter.manualCookieOnly || !cookieHosts.length || !cookieNames.length) {
     return { found: false, error: 'manual_cookie' }
   }
+  if (!captureScanner) {
+    const canCapture =
+      !!captureProvider &&
+      (typeof captureProvider.canCaptureCookie !== 'function' ||
+        captureProvider.canCaptureCookie(adapter))
+    if (!canCapture) return { found: false, error: 'manual_cookie' }
+  }
   const dirs = Array.isArray(customDirs) ? customDirs : []
   const preferred = typeof preferredBrowser === 'string' ? preferredBrowser : ''
 
@@ -1706,6 +1720,7 @@ const captureCookie = async (provider, { customDirs = [], preferredBrowser = '' 
     const after = freshCaptureCache(key)
     if (after) return after
     const raw = await runCaptureScan({
+      provider,
       hosts: cookieHosts,
       names: cookieNames,
       customDirs: dirs,
@@ -1713,16 +1728,28 @@ const captureCookie = async (provider, { customDirs = [], preferredBrowser = '' 
     })
     if (raw && raw.timeout) return { found: false, error: ERR_TIMEOUT }
     if (!raw || raw.error) {
-      return { found: false, error: 'scan_failed', keychainBlocked: '', browsers: [] }
+      const rawError = raw && typeof raw.error === 'string' ? raw.error : ''
+      // 登录窗口类错误要原样交给 UI，让它提示「先打开登录窗口」；其余内部错误统一收敛。
+      const knownCaptureError = [
+        'login_required',
+        'login_window_closed',
+        'ubrowser_unavailable',
+        'login_window_failed',
+        'credential_store_denied',
+        'app_bound',
+        'unsupported',
+      ].includes(rawError)
+      return {
+        found: false,
+        error: knownCaptureError ? rawError : 'scan_failed',
+        browsers: [],
+      }
     }
     const hit = (raw.cookies || []).find((c) => cookieNames.includes(c.name))
     if (!hit) {
       return {
         found: false,
-        appBound: !!raw.appBound,
-        supported: !!raw.supported,
-        // 钥匙串授权框没被点允许时，macOS 只能读到密文 → UI 要专门提示「去点允许」
-        keychainBlocked: raw.keychainBlocked || '',
+        error: 'not_found',
         browsers: Array.isArray(raw.cookies) ? raw.cookies.map((c) => c.browser) : [],
       }
     }
@@ -1731,7 +1758,6 @@ const captureCookie = async (provider, { customDirs = [], preferredBrowser = '' 
       browser: hit.browser,
       // 完整 Cookie 头：目前只有一个会话 Cookie，但保留通用形状（多 Cookie 站点不需要改结构）
       header: `${hit.name}=${hit.value}`,
-      keychainBlocked: raw.keychainBlocked || '',
     }
   }
 
@@ -1739,7 +1765,7 @@ const captureCookie = async (provider, { customDirs = [], preferredBrowser = '' 
   // 扫描期间被撤销授权：结果必须作废，不能写入缓存或返回给任何调用方。
   requireSubscriptionConsent()
   if (consentEpoch !== epoch) throw makeError(ERR_DISABLED, 'subscription usage disabled')
-  // 只缓存成功：失败可能是「刚登录完还没刷新」或钥匙串没点，用户马上重试应该真的重扫
+  // 只缓存成功：失败可能是「刚登录完还没刷新」或授权没点，用户马上重试应该真的重扫
   if (result.found) captureCache.set(key, { at: Date.now(), result })
   else captureCache.delete(key)
   return result
@@ -1753,9 +1779,6 @@ const probeCookie = async (provider, options = {}) => {
   const result = await captureCookie(provider, options)
   const out = { found: !!result.found, browser: result.browser || '' }
   if (result.error) out.error = result.error
-  if (result.keychainBlocked) out.keychainBlocked = result.keychainBlocked
-  if (result.appBound) out.appBound = true
-  if (result.supported === false) out.supported = false
   if (Array.isArray(result.browsers) && result.browsers.length) {
     out.browsers = result.browsers.filter(Boolean)
   }
@@ -1763,13 +1786,12 @@ const probeCookie = async (provider, options = {}) => {
 }
 
 /**
- * 从本机浏览器读「平台登录态 / 控制台 localStorage 凭证」。
+ * 读取「平台登录态 / 控制台 localStorage 凭证」，具体由宿主 provider 完成。
  *   DeepSeek：platformToken 的 userToken（编辑弹窗的「平台登录态」）
  *   Wylon  ：主凭证 neo-dashboard-auth-session（API Key 型但凭证在 localStorage）
  *
  * 与 captureCookie 的差别：这份凭证在 localStorage（LevelDB）里，不在 Cookie 里，
- * 因此不需要钥匙串授权，由 localstorage-worker 解 LevelDB 文件得到。命中后同样把
- * 浏览器名带回去，UI 显示「已从 Chrome 读到」，落盘时作为 platformTokenSource 记录，
+ * 命中后同样把来源名带回去，UI 显示来源，落盘时作为 platformTokenSource 记录，
  * 下次优先试同一个浏览器。
  *
  * 与 Cookie 的探测缓存/队列分开记（键带 `platform|` 前缀），互不影响。
@@ -1787,6 +1809,13 @@ const capturePlatformToken = async (
   if (!origins.length || !keys.length) {
     return { found: false, error: 'no_local_storage' }
   }
+  if (!localStorageScanner) {
+    const canCapture =
+      !!captureProvider &&
+      (typeof captureProvider.canCapturePlatformToken !== 'function' ||
+        captureProvider.canCapturePlatformToken(adapter))
+    if (!canCapture) return { found: false, error: 'no_local_storage' }
+  }
   const dirs = Array.isArray(customDirs) ? customDirs : []
   const preferred = typeof preferredBrowser === 'string' ? preferredBrowser : ''
 
@@ -1799,13 +1828,27 @@ const capturePlatformToken = async (
     const after = fresh ? null : freshCaptureCache(key)
     if (after) return after
     const raw = await runLocalStorageScan({
+      provider,
       origins,
       keys,
       customDirs: dirs,
       preferredBrowser: preferred,
     })
     if (raw && raw.timeout) return { found: false, error: ERR_TIMEOUT }
-    if (!raw || raw.error) return { found: false, error: 'scan_failed', browsers: [] }
+    if (!raw || raw.error) {
+      const rawError = raw && typeof raw.error === 'string' ? raw.error : ''
+      const knownLoginError = [
+        'login_required',
+        'login_window_closed',
+        'ubrowser_unavailable',
+        'login_window_failed',
+      ].includes(rawError)
+      return {
+        found: false,
+        error: knownLoginError ? rawError : 'scan_failed',
+        browsers: [],
+      }
+    }
     const values = Array.isArray(raw.values) ? raw.values : []
     const hit = values.find((v) => keys.includes(v.key) && isNonEmptyString(v.value))
     if (!hit) return { found: false, browsers: values.map((v) => v.browser).filter(Boolean) }
@@ -1844,7 +1887,7 @@ const captureLocalStorageCredential = async (provider, options) => {
 }
 
 /**
- * 让用户手选一个浏览器数据目录（浏览器清单之外的兜底）。
+ * 桌面版：让用户手选一个浏览器数据目录（浏览器清单之外的兜底）。
  * 返回 {ok, dir, kind, name, dbCount} 或 {ok:false, canceled:true}；
  * 目录存在但没有 Cookie 库时 ok:false + kind:'unknown'，UI 据此提示选错了。
  */
@@ -1852,6 +1895,9 @@ const captureLocalStorageCredential = async (provider, options) => {
 // uTools 版直接 await 一个同步就能拿到的结果，两边语义一致。
 const pickCookieDir = async () => {
   requireSubscriptionConsent()
+  if (!captureProvider || typeof captureProvider.inspectDir !== 'function') {
+    return { ok: false, error: 'unsupported' }
+  }
   let picked = null
   try {
     picked = window.utools.showOpenDialog({
@@ -1865,7 +1911,7 @@ const pickCookieDir = async () => {
   }
   const dir = Array.isArray(picked) ? picked[0] : picked
   if (!dir) return { ok: false, canceled: true }
-  const info = inspectDir(dir)
+  const info = captureProvider.inspectDir(dir)
   if (!info.ok) return { ok: false, dir, kind: info.kind || 'unknown', error: 'no_cookie_db' }
   const resolved = path.resolve(dir)
   try {
@@ -1879,21 +1925,35 @@ const pickCookieDir = async () => {
   return { ok: true, dir: resolved, kind: info.kind, name: info.name, dbCount: info.dbCount }
 }
 
-// 打开系统默认浏览器让用户登录（登录完回来点「读取 Cookie」即可）。
+// 打开登录页。桌面版用系统默认浏览器；uTools 版由 provider 打开插件自己的
+// uBrowser 登录窗口（只读取这个窗口里的站点会话，不碰系统浏览器）。
 // extra 带上编辑弹窗里的非敏感选项：Alibaba 这类站点不同变体的登录页不同。
-const openLogin = (provider, extra) => {
+const openLogin = async (provider, extra, options = {}) => {
   const adapter = getAdapter(provider)
-  if (!adapter) return false
+  if (!adapter) return { ok: false, error: 'unknown_provider' }
   const url =
     (typeof adapter.loginUrlFor === 'function' ? adapter.loginUrlFor(extra) : '') ||
     adapter.loginUrl
-  if (!url) return false
+  if (!url) return { ok: false, error: 'no_login_url' }
+  const canUseProviderWindow =
+    !(options && options.external === true) &&
+    !!captureProvider &&
+    typeof captureProvider.openLogin === 'function' &&
+    (typeof captureProvider.canOpenLogin !== 'function' || captureProvider.canOpenLogin(adapter))
+  if (canUseProviderWindow) {
+    try {
+      return await captureProvider.openLogin({ provider, adapter, extra, url })
+    } catch (e) {
+      console.error('[subscriptions] 打开登录窗口失败:', e)
+      return { ok: false, error: 'login_window_failed' }
+    }
+  }
   try {
     window.utools.shellOpenExternal(url)
-    return true
+    return { ok: true, external: true }
   } catch (e) {
     console.error('[subscriptions] 打开登录页失败:', e)
-    return false
+    return { ok: false, error: 'open_failed' }
   }
 }
 
@@ -1901,7 +1961,7 @@ const openLogin = (provider, extra) => {
 
 /**
  * 添加订阅。
- * Cookie 型：cookie 可以不传 → 自动从本机浏览器读；读不到就报 not_found。
+ * Cookie 型：cookie 可以不传 → 自动从当前宿主的 provider 读；读不到就报 not_found。
  * API Key 型：必须传 apiKey（与手填 Cookie 一样，由用户粘贴一次后加密保存）。
  */
 const addSubscription = async ({
@@ -2030,8 +2090,6 @@ const addSubscription = async ({
     const captured = await captureCookie(provider, { customDirs: dirs })
     if (!captured.found) {
       const err = makeError(captured.error || 'not_found', 'cookie not found')
-      err.appBound = captured.appBound
-      err.keychainBlocked = captured.keychainBlocked || ''
       throw err
     }
     header = captured.header
@@ -2146,8 +2204,6 @@ const updateSubscription = async ({
         const captured = await captureCookie(item.provider, { customDirs: dirs, preferredBrowser: preferred })
         if (!captured.found) {
           const err = makeError(captured.error || 'not_found', 'cookie not found')
-          err.appBound = captured.appBound
-          err.keychainBlocked = captured.keychainBlocked || ''
           throw err
         }
         header = captured.header
@@ -2249,8 +2305,6 @@ const updateSubscription = async ({
       const captured = await captureCookie(item.provider, { customDirs: dirs, preferredBrowser: preferred })
       if (!captured.found) {
         const err = makeError(captured.error || 'not_found', 'cookie not found')
-        err.appBound = captured.appBound
-        err.keychainBlocked = captured.keychainBlocked || ''
         throw err
       }
       header = captured.header
@@ -2478,6 +2532,8 @@ module.exports = {
   probePlatformToken,
   pickCookieDir,
   openLogin,
+  setCaptureProvider,
+  getCaptureCapabilities,
   getSubscriptionsTray,
   fetchSubscriptionMonth,
   renameProviderBinding,

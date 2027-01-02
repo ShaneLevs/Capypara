@@ -19,7 +19,7 @@ docs/         # 架构文档
 
 - **`src/`** — 渲染层。`main.js`/`App.vue` 入口；`i18n/` 语言解析与 vue-i18n 实例，`composables/useAppearance.js` 解析外观（跟随系统/浅色/深色），`composables/useLocale.js` 管理语言；`Switch/<app>/` 每个应用（claude / opencode / pi / omp / codex / kimi / minimax / qoder / zcode / hermes / dsh / grok / cline / commandcode / common 通用配置）一个子目录，内含 ConfigView / McpView / SkillView / PluginView / UsageView / TasteView 视图（按应用能力取舍，TasteView 目前仅 Command Code 使用）与同名 `styles/`；`components/` 跨应用共享组件（MCP/Skill 卡片弹窗、外观设置等）；`composables/` 共享逻辑（应用上下文、配置切换/导入导出、Skill 安装等）。
 - **`shared/i18n/`** — 中英文案单一事实来源（按域拆 JSON）。Vue 通过 `src/i18n/index.js` 的 `import.meta.glob` 合并；preload 通过 `services/i18n.js` 按 `__dirname` 读取随包 `shared/i18n`（开发时回退仓库 `shared/`）；Rust 通过 `src-tauri/src/i18n.rs` 的 `include_str!` 读 `native.json`。
-- **`public/preload/`** — Node 敏感操作全部在这里：`services.js` 组装暴露为 `window.services`，具体实现在 `services/` 下按应用/职责分模块，包括各 Agent、config / common / mcp / skills / plugins / dispatch / autoroute / subscriptions / browser-cookies / sqlite-query / commands / usage / crypto / db / portable-docs / portable-sanitize / sync-manifest / utools-sync / legacy / i18n 等。`api-manifest.js` 是 `window.services` 的静态允许清单，`renderer-db.js` 按业务文档 ID 白名单收窄 `window.capyparaDb`。preload 以源码模块发布：`services.js` 是入口，`services/`（含 `usage-worker.js`）、随包 `node_modules/` 与 `shared/i18n/` 一起复制到 `dist/preload/`；只有 `panel-bridge.js` 由 esbuild 独立打包。preload 依赖清单在 `public/preload/package.json`。
+- **`public/preload/`** — Node 敏感操作全部在这里：`services.js` 组装暴露为 `window.services`，具体实现在 `services/` 下按应用/职责分模块，包括各 Agent、config / common / mcp / skills / plugins / dispatch / autoroute / subscriptions / browser-cookies / sqlite-query / commands / usage / crypto / db / portable-docs / portable-sanitize / sync-manifest / legacy / i18n 等。`api-manifest.js` 是 `window.services` 的静态允许清单，`renderer-db.js` 按业务文档 ID 白名单收窄 `window.capyparaDb`。preload 以源码模块发布：`services.js` 是入口，`services/`（含 `usage-worker.js`）、随包 `node_modules/` 与 `shared/i18n/` 一起复制；uTools 输出到 `dist/preload/`，桌面版输出到 `dist-app/preload-desktop/` 供 sidecar 组装，两个发行版不共用 preload 目录。只有 `panel-bridge.js` 由 esbuild 独立打包。preload 依赖清单在 `public/preload/package.json`。
 - **`desktop/`** — 仅桌面版。`sidecar/server.js` 把源码模块形态的 preload 以回环 HTTP 服务暴露；`sidecar/utools-shim.js` 在 Node 里实现最小 uTools API 面；`bridge/window-shim.js` 构建时注入渲染层，提供 `window.utools` / `window.services`；`guide.html` 是启动失败引导页（提示没找到 Node，或 sidecar 起不来——原因由 Rust 注入 `window.__CC_GUIDE__` / `window.__CC_FAIL__`）。
 - **`src-tauri/`** — 仅桌面版的 Rust 外壳：Node 运行时探测、sidecar 生命周期、托盘、窗口主题；`i18n.rs` 负责托盘/引导页文案，语言偏好通过 sidecar RPC 先取 nativeId 再读 `locale_<nativeId>`（旧共享档作回退）。
 
@@ -64,7 +64,7 @@ docs/         # 架构文档
   - 幂等：目标已有真实数据时第二次启动既不挪、也不迁。
 - **文档 ID**：`db-migrate.js` 的 `RENAME_STAGES` 依次跑 `ccswitch_* → ccconfig_* → agentdeck_* → 无前缀`。逐条 `put` 新 ID、删旧 ID；目标 ID 已存在时不覆盖、只删旧档；单条失败记日志继续下一条。
 - **文档文件名**：本地库文件名由 `_id` 派生（`<slug>-<sha1(id) 前 12 位>.json`，见 `local-db.js` 的 `canonicalDocName`）。新 ID 无产品前缀，文件名也不含产品名。`put` / `putForce` 写完后调用 `dropStaleFiles()` 删掉同一 `_id` 的其他文件名，`remove` 删该 `_id` 的全部文件；启动期 `services.js` 在迁移后再跑一次 `repairDocFileNames()` 归一旧文件名。
-- **uTools 旧档**：`db-import.js` 的 `importUtoolsData()` 把宿主库旧前缀文档（agentdeck_/ccconfig_/ccswitch_）剥离前缀导入本地库，导入成功后 `cleanupLegacyHostDocs()` 删除宿主库旧前缀文档（含旧清单/同步密钥/导入标记），`utools-sync` 随后按新清单推送新文档；云端旧前缀可移植文档由 `importLegacyCloudDocs()` 兜底导入，用 `utools_legacy_import_v3` 标记守住一次。
+- **旧档导入**：桌面版启动仍调用 `db-import.js`，但在 `__CAPYPARA_DESKTOP__` 下为 no-op；uTools 版不再调用，也不把宿主旧档导入本地库或清理宿主旧前缀文档。旧文档 ID 前缀与导入/清理函数仍保留，供兼容与测试使用。
 - **密文**：旧格式 `<iv>:<ct>` 与固定盐 `v2:<iv>:<ct>` 都迁移为 `v3:<iv>:<ct>`。`v3` 的 32 字节密钥随机生成在本机 `~/.capypara/crypto.key`（0600，不进入同步库）；密文带版本前缀而不是「逐把钥匙试解」：AES-CBC 用错钥匙解密有约 1/256 概率填充合法，会静默返回乱码。
   - 跨设备镜像另有一把共享同步密钥 `~/.capypara/sync.key`（0600，uTools 版经宿主库 `sync_key` 文档传递）。镜像里的敏感字段加密为 `s1:<keyId>:<iv>:<ct>`，拉取时读出宿主密钥解回并按本机 `crypto.key` 重新加密凭据、明文还原请求头/env/extraFields。
   - **读路径绝不创建密钥**：`crypto.js` 的 `decrypt()` 缺密钥时抛 `code === 'ENOKEY'`，`readKey()` 同理，`tryReadKey()` 返回 `null`。只有真正要加密时或显式 `ensureCurrentKey()` 才 `mkdir` + 写 `crypto.key`。展示类读路径用 `decryptSafe()`。
@@ -72,29 +72,43 @@ docs/         # 架构文档
 
 冒烟测试：`node tests/smoke-db-migrate-test.cjs`（前缀迁移 + 密文换盐）、`node tests/smoke-db-migrate-rename-test.cjs`（三段链式迁移到无前缀 ID）、`node tests/smoke-datadir-migrate-test.cjs`（目录搬迁：残壳、残壳挪不开、已有数据、幂等、旧目录删除）、`node tests/smoke-doc-filename-test.cjs`（文件名与 `_id` 一致、旧文件名清理、`remove` 兜底）、`node tests/smoke-crypto-readonly-test.cjs`（空 HOME 读密钥零副作用）、`node tests/smoke-db-import-test.cjs`（宿主库导入与旧档清理）。桌面版的数据目录状态机另有 Rust 单测 `cargo test --bin capypara data_dir_tests`。
 
-### 共享本地数据库（uTools + 桌面版）
+### 存储分层（桌面版 / uTools 版）
 
-uTools 版与桌面版共用 `~/.capypara/db`：uTools preload 与桌面 sidecar 都通过 `public/preload/services/local-db.js` 读写同一批文件，`window.services` / 渲染层因此看到同一份数据。
+桌面版与 uTools 版的本地专属数据共用 `~/.capypara/db`；可移植配置分别走不同存储。
 
-- 位置：`~/.capypara/db/<slug>-<sha1(id) 前 12 位>.json`，一文档一文件；目录 0700、文件 0600。
-- 文件名不直接用文档 ID：ID 可能含 `/`、`:`、中文（如 `mcp_disabled_<nativeId>_<name>`），而 macOS 默认卷大小写与 Unicode 规范化不敏感，`Foo`/`foo`、NFC/NFD 会撞文件。slug 只保证可读，哈希保证唯一，真实 `_id` 以文件内容为准。
-- 语义与 uTools 对齐：`_rev` 冲突 / `missing_rev`、单文档 1MB、`remove` 接受 id 或 doc、`allDocs()` 无参 / 前缀 / ID 数组。
-- 写入写穿：每次 `put` / `remove` 立即落盘（临时文件 + rename 原子替换），不做进程内缓存，另一个应用进程能马上读到。并发写入同一文档时以 `_rev` 冲突返回，由调用方下次读写收敛。
-- 设备 ID：`local-db.getNativeId()` 统一用 `sha256(hostname|首个非回环 MAC|ccswitch-desktop)`，缓存在 `runtime_id`；uTools 与桌面端算出的值一致，`_<nativeId>` 文档指向同一批数据。
-- 首次切换：uTools 装载 preload 时由 `public/preload/services/db-import.js` 把宿主 DB 全量导入本地库（`utools_import_v1` 标记带逻辑版本，幂等）。云端拉取未完成时暂不导入，避免把上次启动留下的旧副本当成权威；拉完后由 `utools-sync` 强制重跑。宿主文档 ID 里的 uTools nativeId 会替换为共享 nativeId，文档内 `nativeId` 字段同步改写；统计类文档（`agent_usage_*` / `heatmap_*`）按天合并，同一 agent 同一天取 `tokens` 较大的记录，本地较新但天数更少时补齐 uTools 的历史日期；其余文档按 `updatedAt` 取较新，无时间戳保留本地。宿主旧库不删除，便于回退旧版插件。
-- 跨设备同步：共享本地库不参与 uTools 云同步，所以可移植文档由 `public/preload/services/utools-sync.js` 镜像回 `utools.db`，由 uTools 的「数据同步」负责推送到其他设备。可移植白名单在 `portable-docs.js`：`common_providers`、`common_mcp`、`extra_field_keys`、`group_order`、`config_*`；`sync_manifest`、`sync_key` 与旧 `utools_sync_state` / `utools_import_*` 是记账文档，不进入业务快照，渲染层白名单也不暴露。统计、缓存、订阅凭证、外观、语言、显隐、MCP 本地状态、网关配置等本地专属文档只留本地 `~/.capypara/db`，永不写进 `utools.db`。
-- 存储分流由 `services/db.js` 统一执行：只有同步白名单文档才允许在本地库不可用时回退到宿主库；本地专属文档在 `__CAPYPARA_USE_LOCAL_DB__ === false` 时读为不存在、写入抛 `local_db_unavailable`（订阅保存转成 UI 可提示的 `local_unavailable`，DSH 缓存直接跳过，usage-async 重放队列排除本地专属写入）。`window.capyparaDb` 也套用同一套策略后端，不能绕过限制把机器偏好或凭证写进同步库。单测 / usage-worker 未设置该标记时仍使用注入的 `window.utools.db` mock。
-- 同步协议（schema 2 全局清单 + 整份快照覆盖）：本地共享库与宿主库各存一份 `sync_manifest`，带全局单调版本 `version = { ts, device }`（`ts` 每次写入 `max(Date.now(), prev.ts + 1, floor + 1)`；相同 `ts` 按 `device` 字典序决胜）与完整快照索引 `entries: { <docId>: <镜像内容 sha1> }`。内容哈希基于 `portable-sanitize.js` 的镜像 payload（完整配置、敏感字段为 `s1:` 密文、去 `_rev`、key 递归排序后 JSON.stringify）。删除用「entries 里没有该文档」表达，不依赖 uTools 是否传播单文档删除。
-- 共享同步密钥与完整配置镜像：`sync-key.js` 管理 `~/.capypara/sync.key`；push 时先把本机同步密钥写入宿主 `sync_key` 文档（`{ key: 64 位 hex }`），再把可移植文档按镜像形态（供应商 `apiKey`、`headers`、模型 `extraHeaders`、MCP `env`/`headers` 等变体、Claude 配置 `key`/`extraFields` 全部 `s1:` 加密）写入宿主；pull 时先校验密文 keyId 与本机/云端同步密钥一致，在锁内把全部远端文档解成本地形态、把云端同步密钥落到本机 `sync.key`，再静默覆盖本地并写本地清单。密钥缺失或不匹配时本地零改动并延迟重试；`db-import.js` 导入宿主镜像文档时也会先用宿主同步密钥还原为本地形态、跳过 `sync_key`。
-- 清单维护下沉到 `local-db.js`：可移植文档 `put` / `putForce` / `remove` 成功后在跨进程锁 `~/.capypara/sync.lock`（`open 'wx'`、超时清理陈旧锁）内从磁盘重算 entries 并推进本地清单；清单自身、机器档、旧导入标记不推进；写入失败不推进。`withSyncApplying(fn)` 提供静默模式：`utools-sync` 覆盖本地时不推进版本、不触发写钩子。`db-import.js` 的导入写入走静默模式，已有清单时收尾统一推进一次；首次升级由 `utools-sync` 用旧合并规则收敛后初始化清单。
-- reconcile（`utools-sync.js`）：自动触发路径为 preload 启动/进入插件、写入 debounce（300ms）、约 2s 定时轮询、窗口聚焦与云端就绪（每 500ms 等待，最多 120 次，拉完先重跑一次旧库导入）；全部进入串行 reconcile（`running` + `rerun`），无需用户确认，设置中的「立即同步（`syncUtoolsNow`）」只是手动立即触发一次。比较两侧清单版本：本地新或宿主无清单 → push（先写宿主同步密钥文档、再写业务文档、清理宿主多余文档、**最后写宿主清单**，中途失败不提交）；宿主新 → 先逐项校验 entries 文档存在且哈希一致（不完整时本地零改动，等待后续自动重试；连续多次失败只记日志、不改写宿主清单），有同步密钥文档时按密钥把镜像文档解成本地形态并在锁内静默覆盖本地，无密钥文档的旧脱敏快照走 `mergePortableDoc(..., { authoritative: true })`（跳过非空主档保护但仍恢复本机凭据），最后写本地清单；版本相同 → 清理宿主残留或按本地推进一版后 push。pull 覆盖前备份到 `~/.capypara/sync-backups/<device>-<ts>/`（保留最近 5 份）；pull 成功或云端导入覆盖本地后调用 `mcp-auth.revokeAll()` 撤销 MCP 本地命令执行授权。本地镜像写入遇 `_rev` 冲突会重读最新 `_rev` 再试一次。只读状态查询 `getUtoolsSyncStatus` / `checkNow` 不写宿主 DB、不写本地清单、不创建同步密钥文件，仅用于设置页状态与残留差异通知；云端未就绪（`replicateStateFromCloud() === 1`）时任何路径都不读写宿主。桌面 sidecar 没有 `utools.db`，`start()` 直接返回 `false`，不安装写钩子；同机桌面端写入由 `local-db.js` 推进清单，uTools 端自动 reconcile 上传。
-- 同步兼容：尚无 `sync_key` 文档的旧版脱敏快照按遗留规则合并（`mergePortableDoc` 恢复本机已有凭据，供应商改名按 `renamedFrom` 回查旧条目）；旧协议镜像清空敏感值、新协议镜像携带完整配置并以共享密钥加密，两套形态由宿主是否存在同步密钥文档区分。
-- 旧库导入会跳过其他设备同步进宿主 DB 的机器档：ID 带 `_<nativeId>` 且既不是本机、也不是历史导入来源的文档不搬进本地（`db-import.js` 的 `shouldImport()`）。
-- 桌面 sidecar 的 `desktop/sidecar/utools-shim.js` 只保留路径 / 生命周期等 uTools API，DB 实现委托给 `local-db.js`；`prepare-sidecar.mjs` 会把 `local-db.js` 与 `legacy.js` 一起复制进 sidecar 资源目录。
-- 单测与 usage-worker 不装载 `services.js`，`public/preload/services/db.js` 会自动回退到注入的 `window.utools.db`（内存 mock / worker 写队列 stub）；但运行期 `__CAPYPARA_USE_LOCAL_DB__ === false` 时本地专属文档绝不回退。
-- 统计重解析优先走 `worker_threads`；若 Electron/V8 宿主不支持创建 Worker（uTools 当前会抛 `V8 platform ... does not support creating Workers`），`usage-async.js` 自动改用 `process.execPath + ELECTRON_RUN_AS_NODE` 的 Node 子进程，并复用同一套 IPC、DB 种子与写队列协议，不能退回渲染线程同步解析。
-- 冒烟测试：`node tests/smoke-db-shim-test.cjs`（跨进程持久化、特殊 ID、`allDocs`、写入放大、权限）、`node tests/smoke-db-import-test.cjs`（旧库导入与合并、清单/记账文档排除）、`node tests/smoke-local-sync-manifest-test.cjs`（本地清单自动推进、静默模式、共享锁、渲染层白名单）、`node tests/smoke-shared-db-test.cjs`（preload 端到端）、`node tests/smoke-storage-split-test.cjs`（同步文档 vs 本地专属文档分流、本地库不可用时拒绝回退）、`node tests/smoke-utools-sync-test.cjs`（清单协议 push/pull/删除语义、完整性校验、迁移、备份、云端拉取轮询）、`node tests/smoke-sync-secrets-test.cjs`（共享同步密钥加密镜像、完整配置推送/拉取、新设备还原凭据、旧快照兼容、db-import 还原）。
-- 桌面版客户端偏好（目前是 macOS「隐藏 Dock 图标」）存 `~/.capypara/client.json`，由 Rust 直接读写；启动时在建主窗口前读取并应用，避免 Dock 图标闪现一下。
+**桌面版**
+
+- 全部文档读写 `~/.capypara/db`，由 `public/preload/services/local-db.js` 实现：一文档一 JSON，目录 0700、文件 0600，写穿、无进程内缓存；`_rev` 冲突、单文档 1MB、`allDocs()` 无参 / 前缀 / ID 数组与 uTools 语义对齐。
+- 文件名 `slug-sha1(id 前 12 位).json`；`_id` 可能含 `/`、`:`、中文，slug 只负责可读，哈希负责唯一，真实 `_id` 以文件内容为准。
+- 设备 ID `local-db.getNativeId()` 用 `sha256(hostname|首个非回环 MAC|ccswitch-desktop)`，缓存在 `runtime_id`；桌面版与 uTools 版共用 `~/.capypara` 里的同一个 `runtime_id`。
+- 旧目录迁移：桌面版由 Rust `setup()` 搬，`local-db.js` 的 `migrateLegacyDataDir()` 兜底；判据与锁见 AGENTS.md。uTools 版也会通过 `local-db` 解析 dataDir；若只有旧目录会迁到 `~/.capypara`，旧文档 ID 由下面的本地迁移处理。
+
+**uTools 版**
+
+- `services.js` 置 `__CAPYPARA_UTOOLS_SPLIT__`，不给 `local-db` 设 dataDir 覆盖；本地专属数据与桌面版共用 `~/.capypara/db`。
+- 启动时如果本地库有 `ccswitch_` / `ccconfig_` / `agentdeck_` 旧 ID 且没有 `utools_local_migrate_v1` 标记，就用 `db-migrate` 的 `localOnly` 模式迁移一次（只走 local-db，不经过 split 视图），随后 `repairDocFileNames`，成功后写标记；没有旧 ID 只写标记。迁移后仍残留旧 ID 时不写标记，下次启动重试。
+- `services/db.js` 在 split 模式下按 `portable-docs.js` 分流：
+  - 可移植文档（`common_providers`、`common_mcp`、`extra_field_keys`、`group_order`、`config_*`）直接读写 `utools.db`。读取时用宿主 `sync_key` 把镜像的 `s1:` 敏感字段还原成本地形态（API Key 用本机 `crypto.key` 加密，headers/env 等还原为明文）；写入时用同一把 `sync_key` 加密成镜像，带当前 `_rev` 写入。`sync_key` 缺失时写入会创建 `{ key: 64 位 hex }` 文档。
+  - 本地专属文档（订阅凭证、用量统计/缓存、偏好、`runtime_id`、网关配置等）只写 `~/.capypara/db`，不参与 uTools 同步；桌面版与 uTools 共享这批数据。
+- `allDocs()` 合并本地专属文档与宿主可移植文档，并过滤 `sync_manifest` / `sync_key` / 旧导入标记 / `utools_local_migrate_v1` 等记账文档。
+- 模型目录缓存仍放 `~/.capypara/cache/model-catalog`（或 `CAPYPARA_DATA_DIR` 覆盖），与本地库无关；它是派生缓存，丢了可重新拉取。
+- 本地库初始化失败时，可移植文档仍可从 `utools.db` 读写；本地专属文档读视为不存在、写入抛 `local_db_unavailable`（订阅保存转 UI 提示，缓存跳过，worker 重放排除）。
+- `window.capyparaDb` 经 `renderer-db.js` 白名单收窄，仍走 `db.js` 的 split 策略。
+- 单测 / usage-worker 不装载 `services.js` 时仍使用注入的 `window.utools.db` mock；桌面 sidecar 的 `utools-shim.js` 委托 `local-db.js`。
+
+**跨设备同步**
+
+- uTools 版不再运行插件自己的同步引擎（已删除 `utools-sync.js`）；可移植文档直接写入 `utools.db`，由 uTools 账号「数据同步」负责设备间同步。插件不再有 `sync_manifest`、2s 轮询、窗口聚焦 reconcile、`getUtoolsSyncStatus` / `syncUtoolsNow`。
+- 镜像敏感字段用宿主 `sync_key` 加密为 `s1:<keyId>:<iv>:<ct>`；读取时还原。旧版脱敏快照没有 `sync_key` 时，敏感字段为空，需要用户重新填写。
+- 桌面版没有 `utools.db`，只读写 `~/.capypara`，不参与 uTools 同步；本地专属数据（统计、订阅凭证、偏好等）由桌面与 uTools 共用，不参与云同步。
+- `utools.db` 单文档上限 1 MB；写入只由用户操作（保存配置等）触发。新增可移植文档必须登记到 `portable-docs.js`，机器档不要登记。
+
+**测试**
+
+- `smoke-shared-db-test.cjs`：uTools split 端到端（宿主镜像还原、可移植直写 utools.db、本地专属写 `~/.capypara`、一次性迁移标记、无定时写入）。
+- `smoke-datadir-migrate-test.cjs`：桌面 / local-db 旧目录迁移；uTools preload 回到 `~/.capypara`，检测到旧 ID 时迁移一次并写标记。
+- `smoke-db-shim-test.cjs`、`smoke-db-import-test.cjs`、`smoke-local-sync-manifest-test.cjs` 仍覆盖本地库、导入与清单工具。
+- 桌面版客户端偏好（macOS「隐藏 Dock 图标」）存 `~/.capypara/client.json`，由 Rust 直接读写。
 
 ## 数据流
 
@@ -759,11 +773,17 @@ dotfiles / chezmoi 管理、外部目录共享），直接 `isDirectory()` 会�
 
 ### 订阅用量（通用 → 订阅）
 
-用户手动添加自己订阅的第三方服务，插件通过**本机浏览器登录态**或**用户粘贴的 API Key**代查用量，结果同时显示在订阅页与桌面版托盘面板。
+用户手动添加自己订阅的第三方服务，插件通过登录态或**用户粘贴的 API Key**代查用量，结果同时显示在订阅页与桌面版托盘面板。桌面版从本机浏览器读取登录态；uTools 版用 uTools 提供的 uBrowser 打开插件自己的登录窗口，登录后只读取该站点的会话。
 Open Design 没有可复用的 API Key，只能读取浏览器会话 Cookie；OpenCode Go / Command Code 的用量接口只认 Bearer Key。
 
+宿主分层（构建期分离）：
+  - 共享 `subscriptions.js` 只保留凭证存储、刷新与适配器；采集能力通过 `setCaptureProvider()` 注入。
+  - 桌面版：`subscription-capture-desktop.js` + `browser-cookies.js` / `browser-localstorage.js` + `cookie-worker.js` / `localstorage-worker.js`。桌面 sidecar 在 `services.js` 装载后注册 provider，并补挂 `pickSubscriptionCookieDir`；行为与改造前一致。
+  - uTools 版：`subscription-capture-utools.js`。用 `utools.ubrowser` 打开插件登录窗口，按适配器声明的域名 / Cookie 名 / localStorage 键读取；不包含桌面浏览器模块，也不暴露目录选择。
+  - `vite.config.js` 的 `copyPreloadSource()` 在 `!IS_APP` 时删除上述桌面专属文件，并在构建末尾断言它们没有进入 `dist/preload/services`。
+
 ```
-Cookie 来源（public/preload/services/browser-cookies.js）—— 浏览器清单**不是白名单**，只是加速表：
+桌面版 Cookie 来源（public/preload/services/browser-cookies.js）—— 浏览器清单**不是白名单**，只是加速表：
   查找顺序（命中即止，越靠前越可信）：
     1) 用户手选的目录 customDirs（订阅弹窗里的「选择目录」，存在 item.cookieDirs）
     2) preferredBrowser（订阅条目的 cookieSource：上次命中的浏览器，命中就不必再扫清单）
@@ -827,7 +847,7 @@ Cookie 来源（public/preload/services/browser-cookies.js）—— 浏览器清
   手选目录 → preferredBrowser → 已知清单 → 自动发现 → Firefox → Safari，命中即止的语义不变。
   调用点全部改成 await：SubscriptionsView 的 readCookie（安全探测）、addSubscription、updateSubscription、reloginSubscription。
 
-平台登录态来源（public/preload/services/browser-localstorage.js）—— DeepSeek 的 userToken 不在 Cookie 里，
+桌面版平台登录态来源（public/preload/services/browser-localstorage.js）—— DeepSeek 的 userToken 不在 Cookie 里，
   而在 platform.deepseek.com 的 **localStorage**（Chromium 的 `Local Storage/leveldb`），所以复用了
   browser-cookies.js 的浏览器清单 / profile 发现（chromium 子对象导出），但不碰钥匙串（Chromium 只加密
   Cookie 与密码，localStorage 值是明文）：
@@ -848,6 +868,17 @@ Cookie 来源（public/preload/services/browser-cookies.js）—— 浏览器清
     仍由 normalizePlatformToken 统一归一化。页面侧只能调 probeSubscriptionPlatformToken 拿状态
     （不含 token），UI 的「重新读取」与来源浏览器记录是 platformTokenSource
     （publicItem 只回传浏览器名，不回传 token 原文）；保存时由 preload 内部 capturePlatformToken 落盘。
+
+uTools 登录窗口来源（public/preload/services/subscription-capture-utools.js）：
+  - `openLogin()` 调 `utools.ubrowser.goto(loginUrl).run({ show:true, ... })`，按 provider 记住窗口 id；
+    已打开的窗口复用并重新导航到登录页。
+  - Cookie 型：`ubrowser.cookies({ url, name }).run(windowId)`，只逐个查询适配器声明的 `cookieNames`，
+    命中即止，不读取该域名下的其他 Cookie。
+  - localStorage 型：先 `goto` 到站点 origin，再 `evaluate` 读取 `localStorageKeys` 声明的键。
+  - 未打开登录窗口时返回 `login_required`；窗口被关闭返回 `login_window_closed`；不会回退到系统浏览器。
+  - Alibaba 这类 `manualCookieOnly` 服务、Cline 这类本机客户端登录态，uTools 版仍只支持手动填写。
+  - uBrowser 会话按插件隔离并持久化；插件只保存命中的那一条会话（加密存本地）。
+  - 授权确认框在 uTools 版使用 `consentConfirmMessageLoginWindow`，只列出登录窗口会访问的站点。
 
 适配器（public/preload/services/subscriptions.js 的 ADAPTERS）:
   { id, authKind, loginUrl, fetchUsage(credential) }
@@ -1050,11 +1081,11 @@ Cookie 来源（public/preload/services/browser-cookies.js）—— 浏览器清
 - 主窗口 preload 的 `services/panel.js` 用 `utools.createBrowserWindow()` 创建约 400px 的无边框置顶窗口；`show: false` 后在加载回调里显示，按光标所在显示器工作区定位，内容通过 `reportHeight` 调 `win.setSize()`。入口触发时先 `hideMainWindow(false)`。窗口常驻置顶（`setAlwaysOnTop(true, 'floating')`）并跟随所有工作区（`setVisibleOnAllWorkspaces`，含全屏应用）；页面不做失焦收起。同一入口再次触发（快捷键 / 搜索指令）是开关语义：面板可见时关闭，不可见时重新显示并聚焦。- uTools 的 `onPluginEnter` 是**单回调槽位**，后注册会覆盖先注册。快捷面板入口因此同时挂在 preload 的统一回调（`services.js` 里与 `syncLifecycle` 共用一个注册）和页面 `App.vue` 的 `onPluginEnter` 上：页面把每次 enter 交给 `window.services.handleQuickPanelEnter()` 判定并转回 preload，避免任一注册顺序把面板入口顶掉。`quickPanel` 不属于主窗口路由，主窗口收到该入口时保持空白并立即隐藏，不再渲染「通用配置」。
 - 自定义窗口不加载 `services.js`，避免重复初始化共享 DB / 网关。`panel-bridge.js` 通过 `utools.sendToParent()` 把白名单服务调用和动作发到主窗口 preload，主窗口用 `ipcRenderer.on()` 接收、用 `win.webContents.send()` 回传 JSON 安全结果；`getPanelContext` 返回本机语言、统计单位和 `native.json` 的 tray 文案。
 - uTools 版顶部多一条 32px 标题栏（品牌名 + 关闭按钮），只在 `html.cc-panel-utools` 下渲染，桌面托盘不受影响。拖动优先用 CSS `-webkit-app-region: drag`；该区域若未生效，页面会收到 `mousedown`，再按指针屏幕位移发 `drag-window` 动作，由主窗口 preload 用 `getPosition()` / `setPosition()` 按起点换算窗口位置（屏幕坐标与窗口位置同为 DIP）。关闭按钮复用 `hide` 动作。标题栏由 preload 在 `DOMContentLoaded` 时打上 class，页面在同事件补报一次高度，避免窗口底部的动作条被裁掉。
-- 底部动作按宿主能力映射：uTools 的 show-main 走 `showMainWindow() + redirect()`，quit 显示为「关闭」并关掉自定义窗口；桌面版仍走 `tray_popup_action` 的 show-main / quit。Esc 与 hide 都只收起或关闭面板。
+- 底部动作按宿主能力映射：uTools 的 show-main 走 `showMainWindow() + redirect()`，quit 显示为「关闭」并关掉自定义窗口；桌面版仍走 `tray_popup_action` 的 show-main / quit。订阅用量区的「管理 ›」在两个宿主都走独立的 manage-subscriptions：打开主窗口并派发 `capypara-navigate`（`{ app: 'common', tab: 'subscription' }`），由 App.vue 转给 Switch 切到「通用配置 → 订阅用量」，不再只是显示主窗口。Esc 与 hide 都只收起或关闭面板。
 - 面板只有一种形态（完整面板），已移除小浮窗（`mini-popup` 窗口、`html.cc-mini` 样式、`mini_popup_*` 命令与贴边吸附逻辑均删除）。
 - 网关页：状态行（状态点 + 文案 + 右侧实时输出速率胶囊 `tps` 与重启按钮）→ 今日统计 2×2 分组卡（Token 消耗 / 调用次数 / 成功率 / 缓存命中率，固定读 `status.history.today`，不再有口径切换；成功率 <85% 琥珀、<60% 红，两行带细进度条）→ 接入模式（模型直连 / 模型映射，改动即时落库）→ Skill 分类（全部平铺自动换行、多选取并集，不做横向滚动或弹窗）。实时 TPS 取 `getAutoRouteStatus().stats.outputTps`（在途流式速率，不属于今日历史口径，放在状态行语义最准确）。
 - 映射行收起态是流式单行「别名 → 品牌图标 目标」：别名不再是固定宽度输入框，按内容宽度显示（最多 46%，超出省略）；多模型行尾显示 `+N` 徽标。点击整行在行内展开编辑（别名、策略、多模型槽位与 ⋯ 切换在用模型），目标选择器继续用行内 picker。模型图标走 `getGatewayRouteOptions()` 返回的 `logos` 字典（`brandMarkHtml`），用量页 Agent 维度用 `public/icon-*.svg`（`agentMarkHtml`），与主窗口同源。
-- 用量页：顶部「近 14 天 Token 总量 + 日均」摘要 + 按模型 / 按 Agent 分段切换；柱状图卡片（带纵轴刻度、柱间 hover 高亮分段）；底部两列排行榜图例（图标 + 名称 + 占比，hover / 点击聚焦同一颜色，再次点击取消）；订阅用量为紧凑行（每行：标题 / 邮箱或余额文字、双窗口迷你进度条或余额型峰谷标签、单条刷新按钮），标题右侧提供「管理 ›」（跳主窗口）与全部刷新 `↻`。
+- 用量页：顶部「近 14 天 Token 总量 + 日均」摘要 + 按模型 / 按 Agent 分段切换；柱状图卡片（带纵轴刻度、柱间 hover 高亮分段）；底部两列排行榜图例（图标 + 名称 + 占比，hover / 点击聚焦同一颜色，再次点击取消）；订阅用量为紧凑行（每行：标题 / 邮箱或余额文字、双窗口迷你进度条或余额型峰谷标签、单条刷新按钮），标题右侧提供「管理 ›」（跳主窗口的「通用配置 → 订阅用量」）与全部刷新 `↻`。
 - 页面不再有 `mini` 模式分支：`reportHeight(height)` 只上报高度，窗口宽度固定 400；uTools 版高度上限 600（多 32px 标题栏），桌面版 560。`#scroll` 保持隐藏滚动条，但 hover 时显示 4px 细滚动条，内容超高时用户能察觉。
 - 自定义窗口关闭能力由 uTools Runtime 管理；官方文档说明主窗口隐藏后插件可能在用户设定的时间（默认 3 分钟）内自动退出，没有文档化的保活手段，也没有在 `onPluginOut` 中强杀窗口。返回的 `BrowserWindow` 不支持实例事件监听，所以拖动结束、关闭都靠页面事件走 IPC。真实宿主里的全局快捷键切换、常驻时长与后台回收行为仍需装机验收。
 

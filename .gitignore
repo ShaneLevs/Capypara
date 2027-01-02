@@ -41,7 +41,7 @@ crypto.key
 
 
 # 桌面版（Tauri）构建产物
-# sidecar 资源由 scripts/prepare-sidecar.mjs 从 dist/preload + desktop/sidecar 组装
+# sidecar 资源由 scripts/prepare-sidecar.mjs 从 dist-app/preload-desktop + desktop/sidecar 组装
 dist-app
 src-tauri/target
 src-tauri/resources/sidecar

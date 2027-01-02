@@ -66,22 +66,13 @@
     "subscriptionConsent": {
       "title": "Subscription usage",
       "desc": "Allow the plugin to read local browser cookies or use a pasted API key to query usage for your subscriptions. When disabled, browser cookies are not read and subscription usage is not refreshed.",
+      "descLoginWindow": "Allow the plugin to get sessions for sites you sign in to through its own login window, or use a pasted API key, to query usage for your subscriptions. When disabled, the login window is not opened and subscription usage is not refreshed.",
       "enabled": "Subscription usage enabled",
       "disabled": "Subscription usage disabled"
     },
     "utoolsSync": {
       "title": "Cross-device sync",
-      "desc": "Portable config is automatically mirrored to the uTools sync database, and the newer version overwrites the other side. Saving locally, periodic checks, focusing the window and cloud readiness all trigger sync automatically; the button on the right syncs immediately.",
-      "stateSynced": "Local and cloud are in sync",
-      "statePendingPush": "Local changes have not been uploaded",
-      "statePendingPull": "Newer config is available in the cloud",
-      "stateConflict": "Local and cloud config differ",
-      "stateCloudPending": "Waiting for uTools cloud data",
-      "stateUnavailable": "Not available in this environment",
-      "sync": "Sync now",
-      "syncedToast": "Cross-device sync complete",
-      "pendingToast": "Sync finished, but differences remain. Please try again.",
-      "failedToast": "Sync failed: {message}"
+      "desc": "Portable config is stored directly in the uTools database, and cross-device sync is handled by your uTools account. The plugin no longer runs its own periodic sync writes. Usage stats, subscription credentials and other local data stay on this device."
     },
     "section": {
       "appearance": "Appearance",

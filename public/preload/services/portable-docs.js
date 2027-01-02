@@ -11,12 +11,15 @@ const SYNC_MANIFEST_ID = 'sync_manifest'
 const SYNC_KEY_ID = 'sync_key'
 const LEGACY_SYNC_STATE_ID = 'utools_sync_state'
 const IMPORT_MARKER_PREFIX = 'utools_import_'
+// uTools 重新使用 ~/.capypara 后，对本地专属数据做一次旧 ID / 旧密文迁移的标记。
+const LOCAL_MIGRATE_MARKER_ID = 'utools_local_migrate_v1'
 
 const isBookkeepingDoc = (id) =>
   typeof id === 'string' &&
   (id === SYNC_MANIFEST_ID ||
     id === SYNC_KEY_ID ||
     id === LEGACY_SYNC_STATE_ID ||
+    id === LOCAL_MIGRATE_MARKER_ID ||
     id.startsWith(IMPORT_MARKER_PREFIX))
 
 const PORTABLE_IDS = new Set([
@@ -49,4 +52,5 @@ module.exports = {
   SYNC_MANIFEST_ID,
   SYNC_KEY_ID,
   LEGACY_SYNC_STATE_ID,
+  LOCAL_MIGRATE_MARKER_ID,
 }

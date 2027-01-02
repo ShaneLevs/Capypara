@@ -55,7 +55,6 @@ window.utools = {
   },
 }
 
-const crypto = require('../public/preload/services/crypto')
 const pi = require('../public/preload/services/pi')
 const opencode = require('../public/preload/services/opencode')
 const minimax = require('../public/preload/services/minimax')
@@ -96,14 +95,15 @@ const makeProvider = (models, extra = {}) => ({
   name: 'gw-upstream',
   api: 'openai-completions',
   baseUrl: 'https://upstream.example.com/v1',
-  apiKey: crypto.encrypt('sk-upstream'),
+  apiKey: 'sk-upstream',
   headers: {},
   models: models.map((id) => ({ id, name: id, contextWindow: 200000, maxTokens: 8192, reasoning: false, input: ['text'] })),
   ...extra,
 })
 
 const writeCommonProviders = (providers) => {
-  putDoc({ _id: 'common_providers', data: { providers } })
+  // 可移植配置在 uTools 版由 db.js 直接写入 utools.db，不能再绕过 service 直写本地库。
+  SVC.writeCommonProviders({ providers })
 }
 
 // 共享库与 uTools DB 一样校验 _rev：覆盖写前先取当前版本（putForce 会绕过冲突校验）
@@ -434,5 +434,4 @@ waitWindow(400).then(() => {
   console.log(`\n通过 ${passed}/${passed + failed}`)
   process.exit(failed === 0 ? 0 : 1)
 })
-
 

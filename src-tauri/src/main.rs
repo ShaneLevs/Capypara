@@ -691,6 +691,9 @@ fn port_script(port: u16, token: &str) -> String {
 /// 每次真正显示后通知前端检查更新；页面尚未完成后端会重复派发，由前端合并并发检查。
 const MAIN_SHOWN_SCRIPT: &str =
     "window.dispatchEvent(new Event('capypara-main-shown'));";
+/// 托盘「订阅用量 → 管理 ›」：主窗口显示后由前端路由到 通用配置 → 订阅用量。
+const NAVIGATE_SUBSCRIPTIONS_SCRIPT: &str =
+    "window.dispatchEvent(new CustomEvent('capypara-navigate', { detail: { app: 'common', tab: 'subscription' } }));";
 
 fn notify_main_shown(win: &WebviewWindow) {
     let _ = win.eval(MAIN_SHOWN_SCRIPT);
@@ -1083,7 +1086,8 @@ fn toggle_tray_popup(app: &tauri::AppHandle, position: PhysicalPosition<f64>, re
 
 // ==================== 弹窗 → Rust 的命令 ====================
 
-/// 弹窗动作：底部「打开 Capypara / 退出」，顶部「重启网关」。
+/// 弹窗动作：底部「打开 Capypara / 退出」，顶部「重启网关」，
+/// 订阅用量区的「管理 ›」会直达主窗口的通用订阅页。
 /// 重启会阻塞几百毫秒（sidecar RPC），放后台线程避免卡住页面；弹窗保持打开，
 /// 页面轮询 getAutoRouteStatus 把状态从「重启中」刷回「运行中」。
 #[tauri::command]
@@ -1092,6 +1096,13 @@ fn tray_popup_action(app: tauri::AppHandle, action: String) {
         "show-main" => {
             hide_popup_window(&app);
             show_main(&app);
+        }
+        "manage-subscriptions" => {
+            hide_popup_window(&app);
+            show_main(&app);
+            if let Some(win) = app.get_webview_window(MAIN_WINDOW) {
+                let _ = win.eval(NAVIGATE_SUBSCRIPTIONS_SCRIPT);
+            }
         }
         "restart-gateway" => {
             let handle = app.clone();

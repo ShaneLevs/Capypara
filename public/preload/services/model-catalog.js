@@ -7,8 +7,9 @@
 // 设置页「关于」可手动拉取）。不登记到 local-db 文档库：它不是用户数据，
 // 也不参与 uTools 跨设备同步。
 const fs = require("node:fs");
+const os = require("node:os");
 const path = require("node:path");
-const localDb = require("./local-db");
+const legacy = require("./legacy");
 const { t } = require("./i18n");
 const { guardedRequest } = require("./net-guard");
 
@@ -36,7 +37,13 @@ const loadCatalogBuild = () => {
   return catalogBuild;
 };
 
-const cacheDir = () => path.join(localDb.dataDir(), "cache", "model-catalog");
+// 模型目录是派生缓存，不属于用户配置。uTools 版的可移植配置虽然改存 utools.db，
+// 这份缓存仍放在 ~/.capypara（桌面版与测试也用它），与业务数据库无关。
+const cacheRoot = () => {
+  const override = legacy.readEnv("dataDir");
+  return override || path.join(os.homedir(), legacy.DATA_DIR_NAME);
+};
+const cacheDir = () => path.join(cacheRoot(), "cache", "model-catalog");
 const cacheFile = () => path.join(cacheDir(), "catalog.json");
 
 const isPlainObject = (value) => !!value && typeof value === "object" && !Array.isArray(value);

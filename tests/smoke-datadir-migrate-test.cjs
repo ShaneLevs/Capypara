@@ -303,8 +303,9 @@ for (const [tag, populate] of [
   }
 }
 
-// ==================== 5. uTools 完整 preload 入口也走同一套搬迁 ====================
-// 只用插件的用户没有 Rust 壳，数据目录与文档 ID 都必须由 JS 自己搬完。
+// ==================== 5. uTools 完整 preload 入口：回到 ~/.capypara，旧 ID 迁移一次 ====================
+// uTools 版的可移植配置仍直接读写 utools.db；本地专属数据回到 ~/.capypara。
+// 只有在本地库里检测到旧文档 ID 时才跑一次 db-migrate + 文件名归一，并写标记。
 {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'capypara-datadir-preload-'))
   seedLegacy(home, [
@@ -323,23 +324,50 @@ for (const [tag, populate] of [
       CCCONFIG_DATA_DIR: '',
       CCSWITCH_DATA_DIR: '',
       CAPYPARA_LOCALE: '',
+      CAPYPARA_NO_MODEL_CATALOG_REFRESH: '1',
     },
   })
   if (res.status !== 0) throw new Error(res.stderr || `preload probe failed: ${res.status}`)
   const out = JSON.parse(res.stdout.trim().split('\n').pop())
-  ok(out.dataDir === path.join(home, '.capypara'), `完整 preload 也落到 ~/.capypara（got=${out.dataDir}）`)
-  ok(!fs.existsSync(path.join(home, LEGACY_DIR)), '旧目录已消失')
-  // 装载 services.js 还会写出网关配置 / 同步状态等运行期文档，只断言种子文档
+  ok(out.dataDir === path.join(home, '.capypara'), `uTools preload 回到 ~/.capypara（got=${out.dataDir}）`)
+  ok(!fs.existsSync(path.join(home, LEGACY_DIR)), '旧数据目录已迁到 ~/.capypara')
   const expected = [
     'common_providers',
     'runtime_id',
     'locale_0123456789abcdef0123456789abcdef',
     'extra_field_keys',
+    'utools_local_migrate_v1',
   ]
-  ok(expected.every((id) => out.ids.includes(id)), `种子文档全部迁到新 ID（got=${JSON.stringify(out.ids)}）`)
+  ok(expected.every((id) => out.ids.includes(id)), `旧 ID 已迁移并写入一次性标记（got=${JSON.stringify(out.ids)}）`)
   ok(
     !out.ids.some((id) => id.startsWith(OLD + '')),
-    `没有残留旧前缀文档（got=${JSON.stringify(out.ids.filter((i) => i.startsWith(OLD + ''))) }）`,
+    `本地库没有旧前缀文档（got=${JSON.stringify(out.ids.filter((i) => i.startsWith(OLD + ''))) }）`,
+  )
+  ok(
+    fs.existsSync(path.join(home, '.capypara', 'db', docFileName('locale_0123456789abcdef0123456789abcdef'))),
+    '迁移后的文档文件名已归一',
+  )
+  // 标记存在时第二次启动不再跑迁移（旧 ID 不会重新出现）
+  const res2 = spawnSync(process.execPath, ['-e', preloadProbe], {
+    encoding: 'utf8',
+    env: {
+      ...process.env,
+      HOME: home,
+      CAPYPARA_DATA_DIR: '',
+      AGENTDECK_DATA_DIR: '',
+      CCCONFIG_DATA_DIR: '',
+      CCSWITCH_DATA_DIR: '',
+      CAPYPARA_LOCALE: '',
+      CAPYPARA_NO_MODEL_CATALOG_REFRESH: '1',
+    },
+  })
+  if (res2.status !== 0) throw new Error(res2.stderr || `preload probe failed: ${res2.status}`)
+  const out2 = JSON.parse(res2.stdout.trim().split('\n').pop())
+  ok(out2.dataDir === path.join(home, '.capypara'), '第二次启动 dataDir 不变')
+  ok(out2.ids.includes('utools_local_migrate_v1'), '第二次启动标记仍在')
+  ok(
+    !out2.ids.some((id) => id.startsWith(OLD + '')),
+    '第二次启动不会重新产生旧前缀文档',
   )
   fs.rmSync(home, { recursive: true, force: true })
 }

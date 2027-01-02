@@ -38,6 +38,7 @@ const SERVICE_METHODS = new Set([
 
 const UTOOLS_ACTIONS = new Set([
   'show-main',
+  'manage-subscriptions',
   'show-hotkey-setting',
   'restart-gateway',
   'hide',
@@ -344,6 +345,11 @@ async function handleAction(win, payload) {
       closePanel()
       try { window.utools.showMainWindow() } catch (e) { /* 主窗口可能已隐藏 */ }
       window.utools.redirect(['Capypara', '通用配置'])
+    } else if (action === 'manage-subscriptions') {
+      closePanel()
+      try { window.utools.showMainWindow() } catch (e) { /* 主窗口可能已隐藏 */ }
+      window.utools.redirect(['Capypara', '通用配置'])
+      navigateMain('common', 'subscription')
     } else if (action === 'show-hotkey-setting') {
       window.utools.redirectHotKeySetting(PANEL_CMD)
     } else if (action === 'restart-gateway') {
@@ -369,6 +375,16 @@ async function handleAction(win, payload) {
   } catch (e) {
     console.error('[quick-panel] 动作失败:', e)
     if (id) sendResult(win, id, false, null, String((e && e.message) || e))
+  }
+}
+
+// 通知主窗口页面切到指定应用 / 页签（App.vue 监听该事件并交给 Switch 应用）。
+// 主窗口 preload 与页面共享同一个 window，事件直接派发即可。
+function navigateMain(app, tab) {
+  try {
+    window.dispatchEvent(new CustomEvent('capypara-navigate', { detail: { app, tab } }))
+  } catch (e) {
+    console.error('[quick-panel] 主窗口导航失败:', e)
   }
 }
 

@@ -36,6 +36,34 @@ const consentEnabled = ref(false);
 const consentAnswered = ref(false);
 const showPrivacy = ref(false);
 const privacyReadonly = ref(false);
+// 宿主采集能力：桌面版 = 本机浏览器读取；uTools = 插件 uBrowser 登录窗口；
+// 没有 provider 时退回纯手动填写。
+const captureCaps = ref({
+  mode: "manual",
+  supportsCustomDirs: false,
+  supportsLoginWindow: false,
+  supportsAutoRead: false,
+});
+const isLoginWindowMode = computed(() => captureCaps.value.mode === "login-window");
+const isLoginWindowError = (code) =>
+  ["login_required", "login_window_closed", "ubrowser_unavailable", "login_window_failed"].includes(
+    code,
+  );
+const privacyScopeKey = computed(() =>
+  isLoginWindowMode.value
+    ? "commonApp.subscription.privacyScopeLoginWindow"
+    : "commonApp.subscription.privacyScope",
+);
+const privacyDisableKey = computed(() =>
+  isLoginWindowMode.value
+    ? "commonApp.subscription.privacyDisableLoginWindow"
+    : "commonApp.subscription.privacyDisable",
+);
+const privacyDisabledTipKey = computed(() =>
+  isLoginWindowMode.value
+    ? "commonApp.subscription.privacyDisabledTipLoginWindow"
+    : "commonApp.subscription.privacyDisabledTip",
+);
 
 const loadConsent = () => {
   try {
@@ -146,6 +174,23 @@ const relogin = async (item) => {
     openConsent();
     return;
   }
+  // uTools 版：登录态只能从插件登录窗口读取，先把编辑弹窗打开并拉起登录窗口；
+  // 登录完成后用户在弹窗里点「读取登录态」。没有窗口采集能力的服务仍走手动更新。
+  if (isLoginWindowMode.value) {
+    openEdit(item);
+    if (useLoginWindow.value) {
+      await openLogin();
+      return;
+    }
+    MessagePlugin.warning(
+      item.authKind === "apiKey"
+        ? item.commonProvider
+          ? t("commonApp.subscription.commonKeyReloginHint", { name: item.commonProvider })
+          : t("commonApp.subscription.manualKeyReloginHint")
+        : t("commonApp.subscription.manualReloginHint"),
+    );
+    return;
+  }
   // API Key 型没有可重新读取的浏览器登录态：直接打开编辑框让用户重粘
   if (item.authKind === "apiKey") {
     openEdit(item);
@@ -216,6 +261,10 @@ const providerExtraFields = computed(() => currentProvider.value?.extraFields ||
 const providerDiscoverable = computed(() => !!currentProvider.value?.discoverable);
 // 只能手动粘贴整条 Cookie（Alibaba 控制台）：不提供自动读取 / 选择目录
 const providerManualCookieOnly = computed(() => !!currentProvider.value?.manualCookieOnly);
+// 只有桌面版注册了本机浏览器目录采集；uTools 登录窗口没有目录选择。
+const showDirPicker = computed(
+  () => !providerManualCookieOnly.value && captureCaps.value.supportsCustomDirs,
+);
 // 主凭证文案：默认「API Key」，个别服务（Volcengine）填的是 AccessKey ID
 const providerCredentialLabel = computed(() =>
   currentProvider.value?.credentialLabelKey
@@ -229,6 +278,9 @@ const providerCredentialPlaceholder = computed(() =>
 );
 // 主凭证的说明文案：个别站点（Wylon 的登录态）需要比通用 API Key 更具体的指引
 const providerCredentialHint = computed(() => {
+  if (isLoginWindowMode.value && currentProvider.value?.discoverableCredential) {
+    return t("commonApp.subscription.loginWindowCredentialHint");
+  }
   const key = currentProvider.value?.credentialHintKey;
   if (key) {
     const text = t(key);
@@ -240,6 +292,19 @@ const providerCredentialHint = computed(() => {
 const canReadCredentialFromBrowser = computed(
   () => !!currentProvider.value?.discoverableCredential,
 );
+// 这个站点是否有可用的登录窗口采集目标（Cookie 型或 localStorage 型）。
+// 桌面版由 provider 能力判断；这里只看适配器声明，实际是否走登录窗口还要叠加 mode。
+const providerSupportsLoginWindow = computed(() => {
+  const p = currentProvider.value;
+  if (!p) return false;
+  if (p.authKind === "cookie") return !p.manualCookieOnly;
+  return !!(p.discoverablePlatformToken || p.discoverableCredential);
+});
+const useLoginWindow = computed(
+  () => isLoginWindowMode.value && providerSupportsLoginWindow.value,
+);
+const readActionLabel = (fallbackKey) =>
+  isLoginWindowMode.value ? t("commonApp.subscription.readLoginState") : t(fallbackKey);
 const credentialReading = ref(false);
 // 编辑的是一条「通用配置自动关联」的订阅：Key 不在本机订阅档里，而在通用供应商主数据里
 const editFromCommon = computed(() => editTarget.value?.commonProvider || "");
@@ -346,8 +411,9 @@ const openAdd = () => {
   credentialFound.value = false;
   credentialBrowser.value = "";
   dialogVisible.value = true;
-  // 打开就自动试一次：Cookie 型大多数情况下浏览器还登着；API Key 型直接显示输入框
-  readCookie();
+  // 桌面版打开就自动试一次本机浏览器；uTools 版必须由用户先点「通过窗口登录」，
+  // 不能在没有登录窗口时自动探测。
+  if (!isLoginWindowMode.value) readCookie();
 };
 
 const openEdit = (item) => {
@@ -378,7 +444,12 @@ const openEdit = (item) => {
   credentialBrowser.value = "";
   dialogVisible.value = true;
   // 凭证过期且该站在浏览器 localStorage 里（Wylon）：打开编辑弹窗就顺手读一次最新登录态
-  if (item.authKind === "apiKey" && item.cookieExpired && canReadCredentialFromBrowser.value) {
+  if (
+    !isLoginWindowMode.value &&
+    item.authKind === "apiKey" &&
+    item.cookieExpired &&
+    canReadCredentialFromBrowser.value
+  ) {
     readCredentialFromBrowser();
   }
 };
@@ -440,15 +511,21 @@ const readCookie = async () => {
       capturedBrowser.value = "";
       // 未命中原因：超时/扫描失败 > 钥匙串被拒 > 应用绑定加密 > 环境不支持 > 普通未找到
       captureReason.value =
-        res.error === "timeout" || res.error === "scan_failed"
-          ? "scanFailed"
-          : res.keychainBlocked
-            ? "keychain"
-            : res.appBound
-              ? "appBound"
-              : res.supported === false
-                ? "unsupported"
-                : "";
+        isLoginWindowError(res.error)
+          ? "loginRequired"
+          : res.error === "timeout" || res.error === "scan_failed"
+            ? "scanFailed"
+            : res.error === "credential_store_denied"
+              ? "keychain"
+              : res.error === "app_bound"
+                ? "appBound"
+                : res.error === "unsupported"
+                  ? "unsupported"
+                  : "";
+      const reason = captureReason.value;
+      if (isLoginWindowMode.value && reason === "loginRequired") {
+        MessagePlugin.info(t("commonApp.subscription.loginRequiredHint"));
+      }
     }
   } catch (e) {
     if (seq !== readSeq) return;
@@ -499,6 +576,9 @@ const readPlatformToken = async () => {
     }
     capturedPlatformAvailable.value = false;
     capturedPlatformBrowser.value = "";
+    if (isLoginWindowMode.value && isLoginWindowError(res.error)) {
+      MessagePlugin.info(t("commonApp.subscription.loginRequiredHint"));
+    }
     platformState.value = editTarget.value?.hasPlatformToken ? "stored" : "notfound";
   } catch (e) {
     if (seq !== platformReadSeq) return;
@@ -528,7 +608,9 @@ const readCredentialFromBrowser = async () => {
       credentialBrowser.value = res.browser || "";
       captureState.value = "found";
       MessagePlugin.success(
-        res.browser
+        isLoginWindowMode.value
+          ? t("commonApp.subscription.cookieFoundLoginWindow")
+          : res.browser
           ? t("commonApp.subscription.cookieFoundIn", { browser: res.browser })
           : t("commonApp.subscription.cookieFound"),
       );
@@ -536,7 +618,9 @@ const readCredentialFromBrowser = async () => {
       credentialFound.value = false;
       credentialBrowser.value = "";
       if (captureState.value === "found") captureState.value = editTarget.value ? "stored" : "notfound";
-      if (res.error === "timeout" || res.error === "scan_failed") {
+      if (isLoginWindowMode.value && isLoginWindowError(res.error)) {
+        MessagePlugin.info(t("commonApp.subscription.loginRequiredHint"));
+      } else if (res.error === "timeout" || res.error === "scan_failed") {
         MessagePlugin.warning(t("commonApp.subscription.scanFailedHint"));
       } else {
         MessagePlugin.warning(t("commonApp.subscription.cookieNotFound"));
@@ -584,13 +668,21 @@ watch(
       editTarget.value && editTarget.value.provider === provider && editTarget.value.hasPlatformToken;
     platformState.value = stored ? "stored" : "idle";
     credentialReading.value = false;
-    if (dialogVisible.value && !stored && canReadPlatformToken.value) readPlatformToken();
+    if (
+      dialogVisible.value &&
+      !isLoginWindowMode.value &&
+      !stored &&
+      canReadPlatformToken.value
+    ) {
+      readPlatformToken();
+    }
     // API Key 型但凭证在浏览器 localStorage（Wylon）：新建选到这个服务时自动读一次；
     // 编辑时只有已过期的条目才去读，未过期仍沿用已保存凭证（避免无谓扫描）
     const keepStored =
       editTarget.value && editTarget.value.provider === provider && !editTarget.value.cookieExpired;
     if (
       dialogVisible.value &&
+      !isLoginWindowMode.value &&
       canReadCredentialFromBrowser.value &&
       !effectiveApiKey.value &&
       !keepStored
@@ -621,8 +713,23 @@ const removeDir = (dir) => {
   formDirs.value = formDirs.value.filter((d) => d !== dir);
 };
 
-const openLogin = () => {
-  window.services.openSubscriptionLogin(form.value.provider, form.value.extra || {});
+const openLogin = async (external = false) => {
+  try {
+    const res = await window.services.openSubscriptionLogin(
+      form.value.provider,
+      form.value.extra || {},
+      external ? { external: true } : undefined,
+    );
+    if (res && res.ok === false) {
+      MessagePlugin.error(t("commonApp.subscription.loginWindowFailed"));
+      return;
+    }
+    if (isLoginWindowMode.value && !external) {
+      MessagePlugin.info(t("commonApp.subscription.loginWindowOpened"));
+    }
+  } catch (e) {
+    MessagePlugin.error(t("commonApp.subscription.loginWindowFailed"));
+  }
 };
 
 const saving = ref(false);
@@ -821,7 +928,7 @@ const onProviderChange = () => {
     }
   }
   form.value.extra = seeded;
-  readCookie();
+  if (!isLoginWindowMode.value) readCookie();
 };
 
 // 「剩余」语义：用户关心的是还剩多少额度，不是已花掉多少。进度条同样按剩余画（越长 = 越充裕），
@@ -895,8 +1002,16 @@ const expiredTagOf = (item) =>
 
 const expiredHintOf = (item) =>
   item.authKind === "apiKey"
-    ? t("commonApp.subscription.credentialExpiredHint")
-    : t("commonApp.subscription.expiredHint");
+    ? t(
+        isLoginWindowMode.value
+          ? "commonApp.subscription.credentialExpiredHintLoginWindow"
+          : "commonApp.subscription.credentialExpiredHint",
+      )
+    : t(
+        isLoginWindowMode.value
+          ? "commonApp.subscription.expiredHintLoginWindow"
+          : "commonApp.subscription.expiredHint",
+      );
 
 const reloginLabelOf = (item) =>
   item.authKind === "apiKey"
@@ -1125,6 +1240,14 @@ const onWindowWake = () => {
 onMounted(() => {
   loadConsent();
   try {
+    captureCaps.value = {
+      ...captureCaps.value,
+      ...(window.services.getSubscriptionCaptureCapabilities?.() || {}),
+    };
+  } catch (e) {
+    /* 旧宿主没有能力查询时按纯手动处理 */
+  }
+  try {
     providers.value = window.services.getSubscriptionProviders() || [];
   } catch (e) {
     providers.value = [{ id: "open-design", label: "Open Design" }];
@@ -1171,7 +1294,7 @@ onUnmounted(() => {
     </div>
 
     <div v-if="!consentEnabled" class="subs-consent-banner">
-      <span>{{ t('commonApp.subscription.privacyDisabledTip') }}</span>
+      <span>{{ t(privacyDisabledTipKey) }}</span>
       <Button size="small" theme="primary" @click="openConsent">
         {{ t('commonApp.subscription.privacyEnable') }}
       </Button>
@@ -1448,9 +1571,11 @@ onUnmounted(() => {
             </div>
             <div v-else-if="captureState === 'found'" class="subs-login-line is-ok">
               <CheckCircleFilledIcon />
-              <span>{{ credentialBrowser
-                ? t('commonApp.subscription.cookieFoundIn', { browser: credentialBrowser })
-                : t('commonApp.subscription.cookieFound') }}</span>
+              <span>{{ isLoginWindowMode
+                ? t('commonApp.subscription.cookieFoundLoginWindow')
+                : (credentialBrowser
+                  ? t('commonApp.subscription.cookieFoundIn', { browser: credentialBrowser })
+                  : t('commonApp.subscription.cookieFound')) }}</span>
             </div>
             <div v-else-if="captureState === 'stored'" class="subs-login-line is-ok">
               <CheckCircleFilledIcon />
@@ -1478,10 +1603,17 @@ onUnmounted(() => {
                 :loading="credentialReading"
                 @click="readCredentialFromBrowser"
               >
-                {{ t('commonApp.subscription.readFromBrowser') }}
+                {{ readActionLabel('commonApp.subscription.readFromBrowser') }}
               </Button>
-              <Button size="small" variant="outline" @click="openLogin">
-                <template #icon><LinkIcon /></template> {{ t('commonApp.subscription.openKeyPage') }}
+              <Button
+                size="small"
+                variant="outline"
+                @click="openLogin(!(useLoginWindow && canReadCredentialFromBrowser))"
+              >
+                <template #icon><LinkIcon /></template>
+                {{ useLoginWindow && canReadCredentialFromBrowser
+                  ? t('commonApp.subscription.openLoginWindow')
+                  : t('commonApp.subscription.openKeyPage') }}
               </Button>
             </div>
             <div class="subs-login-hint">
@@ -1519,13 +1651,17 @@ onUnmounted(() => {
           <div class="subs-login-box">
             <div v-if="platformState === 'reading'" class="subs-login-line">
               <Loading size="14px" />
-              <span>{{ t('commonApp.subscription.platformTokenReading') }}</span>
+              <span>{{ isLoginWindowMode
+                ? t('commonApp.subscription.platformTokenReadingLoginWindow')
+                : t('commonApp.subscription.platformTokenReading') }}</span>
             </div>
             <div v-else-if="platformState === 'found'" class="subs-login-line is-ok">
               <CheckCircleFilledIcon />
-              <span>{{ capturedPlatformBrowser
-                ? t('commonApp.subscription.platformTokenFoundIn', { browser: capturedPlatformBrowser })
-                : t('commonApp.subscription.platformTokenFound') }}</span>
+              <span>{{ isLoginWindowMode
+                ? t('commonApp.subscription.platformTokenFoundLoginWindow')
+                : (capturedPlatformBrowser
+                  ? t('commonApp.subscription.platformTokenFoundIn', { browser: capturedPlatformBrowser })
+                  : t('commonApp.subscription.platformTokenFound')) }}</span>
             </div>
             <div v-else-if="platformState === 'stored'" class="subs-login-line is-ok">
               <CheckCircleFilledIcon />
@@ -1553,15 +1689,20 @@ onUnmounted(() => {
                 :loading="platformState === 'reading'"
                 @click="readPlatformToken"
               >
-                {{ t('commonApp.subscription.readCookie') }}
+                {{ readActionLabel('commonApp.subscription.readCookie') }}
               </Button>
-              <Button size="small" variant="outline" @click="openLogin">
-                <template #icon><LinkIcon /></template> {{ t('commonApp.subscription.platformTokenHowto') }}
+              <Button size="small" variant="outline" @click="openLogin(!useLoginWindow)">
+                <template #icon><LinkIcon /></template>
+                {{ useLoginWindow
+                  ? t('commonApp.subscription.openLoginWindow')
+                  : t('commonApp.subscription.platformTokenHowto') }}
               </Button>
             </div>
             <div class="subs-login-hint">
               {{ canReadPlatformToken
-                ? t('commonApp.subscription.platformTokenAutoHint')
+                ? (isLoginWindowMode
+                  ? t('commonApp.subscription.platformTokenLoginWindowHint')
+                  : t('commonApp.subscription.platformTokenAutoHint'))
                 : t('commonApp.subscription.platformTokenHint') }}
             </div>
           </div>
@@ -1574,7 +1715,9 @@ onUnmounted(() => {
           <div class="subs-login-box">
             <div v-if="captureState === 'reading'" class="subs-login-line">
               <Loading size="14px" />
-              <span>{{ t('commonApp.subscription.cookieReading') }}</span>
+              <span>{{ isLoginWindowMode
+                ? t('commonApp.subscription.cookieReadingLoginWindow')
+                : t('commonApp.subscription.cookieReading') }}</span>
             </div>
             <div v-else-if="captureState === 'stored'" class="subs-login-line is-ok">
               <CheckCircleFilledIcon />
@@ -1582,9 +1725,11 @@ onUnmounted(() => {
             </div>
             <div v-else-if="captureState === 'found'" class="subs-login-line is-ok">
               <CheckCircleFilledIcon />
-              <span>{{ capturedBrowser
-                ? t('commonApp.subscription.cookieFoundIn', { browser: capturedBrowser })
-                : t('commonApp.subscription.cookieFound') }}</span>
+              <span>{{ isLoginWindowMode
+                ? t('commonApp.subscription.cookieFoundLoginWindow')
+                : (capturedBrowser
+                  ? t('commonApp.subscription.cookieFoundIn', { browser: capturedBrowser })
+                  : t('commonApp.subscription.cookieFound')) }}</span>
             </div>
             <div v-else-if="captureState === 'manual'" class="subs-login-line is-ok">
               <CheckCircleFilledIcon />
@@ -1601,16 +1746,19 @@ onUnmounted(() => {
             </div>
             <div class="subs-login-actions">
               <Button v-if="!providerManualCookieOnly" size="small" variant="outline" @click="readCookie">
-                {{ t('commonApp.subscription.readCookie') }}
+                {{ readActionLabel('commonApp.subscription.readCookie') }}
               </Button>
-              <Button size="small" variant="outline" @click="openLogin">
-                <template #icon><LoginIcon /></template> {{ t('commonApp.subscription.openLogin') }}
+              <Button size="small" variant="outline" @click="openLogin(!useLoginWindow)">
+                <template #icon><LoginIcon /></template>
+                {{ useLoginWindow
+                  ? t('commonApp.subscription.openLoginWindow')
+                  : t('commonApp.subscription.openLogin') }}
               </Button>
-              <Button v-if="!providerManualCookieOnly" size="small" variant="outline" @click="pickDir">
+              <Button v-if="showDirPicker" size="small" variant="outline" @click="pickDir">
                 <template #icon><FolderAddIcon /></template> {{ t('commonApp.subscription.dirButton') }}
               </Button>
             </div>
-            <div v-if="!providerManualCookieOnly" class="subs-dirs">
+            <div v-if="showDirPicker" class="subs-dirs">
               <div class="subs-dirs-head">
                 <span>{{ t('commonApp.subscription.dirTitle') }}</span>
                 <span class="subs-dirs-hint">{{ formDirs.length ? '' : t('commonApp.subscription.dirEmpty') }}</span>
@@ -1633,11 +1781,15 @@ onUnmounted(() => {
             <div v-if="providerManualCookieOnly" class="subs-login-hint">
               {{ t('commonApp.subscription.manualCookieOnlyHint') }}
             </div>
-            <div v-else class="subs-login-hint">{{ t('commonApp.subscription.loginHint') }}</div>
+            <div v-else class="subs-login-hint">
+              {{ isLoginWindowMode
+                ? t('commonApp.subscription.loginWindowHint')
+                : t('commonApp.subscription.loginHint') }}
+            </div>
             <div class="subs-manual">
               <div class="subs-dirs-head">
                 <span>{{ t('commonApp.subscription.manualTitle') }}</span>
-                <Button size="small" variant="text" theme="primary" class="subs-manual-btn" @click="openLogin">
+                <Button size="small" variant="text" theme="primary" class="subs-manual-btn" @click="openLogin(true)">
                   <template #icon><LinkIcon /></template>
                   {{ t('commonApp.subscription.manualHowto') }}
                 </Button>
@@ -1652,7 +1804,9 @@ onUnmounted(() => {
               />
               <div class="subs-dirs-hint is-block">{{ providerManualCookieOnly
                 ? t('commonApp.subscription.manualCookieHint')
-                : t('commonApp.subscription.manualHint') }}</div>
+                : (isLoginWindowMode
+                  ? t('commonApp.subscription.manualHintLoginWindow')
+                  : t('commonApp.subscription.manualHint')) }}</div>
             </div>
           </div>
         </div>
@@ -1668,9 +1822,9 @@ onUnmounted(() => {
     >
       <div class="subs-privacy">
         <p>{{ t('commonApp.subscription.privacyIntro') }}</p>
-        <p>{{ t('commonApp.subscription.privacyScope') }}</p>
+        <p>{{ t(privacyScopeKey) }}</p>
         <p>{{ t('commonApp.subscription.privacyDestination') }}</p>
-        <p>{{ t('commonApp.subscription.privacyDisable') }}</p>
+        <p>{{ t(privacyDisableKey) }}</p>
         <div class="subs-privacy-actions">
           <Button v-if="!privacyReadonly" variant="outline" @click="declineConsent">
             {{ t('commonApp.subscription.privacyLater') }}

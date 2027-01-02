@@ -21,6 +21,23 @@ const subscriptionConsent = ref(false)
 const subscriptionConsentAnswered = ref(false)
 const subscriptionConsentSaving = ref(false)
 const showSubscriptionPrivacy = ref(false)
+const subscriptionCaptureMode = ref('manual')
+const subscriptionLoginWindow = computed(() => subscriptionCaptureMode.value === 'login-window')
+const subscriptionDescKey = computed(() =>
+  subscriptionLoginWindow.value
+    ? 'settings.subscriptionConsent.descLoginWindow'
+    : 'settings.subscriptionConsent.desc',
+)
+const subscriptionPrivacyScopeKey = computed(() =>
+  subscriptionLoginWindow.value
+    ? 'commonApp.subscription.privacyScopeLoginWindow'
+    : 'commonApp.subscription.privacyScope',
+)
+const subscriptionPrivacyDisableKey = computed(() =>
+  subscriptionLoginWindow.value
+    ? 'commonApp.subscription.privacyDisableLoginWindow'
+    : 'commonApp.subscription.privacyDisable',
+)
 let consentRequestId = 0
 
 const loadSubscriptionConsent = () => {
@@ -95,6 +112,12 @@ const toggleSubscriptionConsent = (value) => {
 
 onMounted(() => {
   loadSubscriptionConsent()
+  try {
+    subscriptionCaptureMode.value =
+      window.services?.getSubscriptionCaptureCapabilities?.().mode || 'manual'
+  } catch (e) {
+    /* ignore */
+  }
   window.addEventListener('capypara:subscription-consent-changed', loadSubscriptionConsent)
   window.addEventListener('focus', loadSubscriptionConsent)
 })
@@ -186,7 +209,7 @@ const backgroundOptions = computed(() => [
     <ClientSettings v-if="isDesktop" />
 
     <SettingsSection :title="t('settings.section.privacy')">
-      <SettingsRow :title="t('settings.subscriptionConsent.title')" :desc="t('settings.subscriptionConsent.desc')">
+      <SettingsRow :title="t('settings.subscriptionConsent.title')" :desc="t(subscriptionDescKey)">
         <Switch
           :model-value="subscriptionConsent"
           :loading="subscriptionConsentSaving"
@@ -203,9 +226,9 @@ const backgroundOptions = computed(() => [
     >
       <div class="subscription-privacy">
         <p>{{ t('commonApp.subscription.privacyIntro') }}</p>
-        <p>{{ t('commonApp.subscription.privacyScope') }}</p>
+        <p>{{ t(subscriptionPrivacyScopeKey) }}</p>
         <p>{{ t('commonApp.subscription.privacyDestination') }}</p>
-        <p>{{ t('commonApp.subscription.privacyDisable') }}</p>
+        <p>{{ t(subscriptionPrivacyDisableKey) }}</p>
         <div class="subscription-privacy-actions">
           <Button variant="outline" :loading="subscriptionConsentSaving" @click="declineSubscriptionConsent">
             {{ t('commonApp.subscription.privacyLater') }}

@@ -29,7 +29,10 @@ const RENAME_STAGES = [
   { from: legacy.AGENTDECK_DOC_ID_PREFIX, to: CURRENT_PREFIX },
 ]
 
-const db = () => require('./db')
+// uTools 版只迁移本地专属数据时，直接走 local-db，不能经过 db.js 的 split 视图
+//（否则 allDocs 会把 utools.db 里的可移植文档也带进来）。
+let localOnlyMode = false
+const db = () => (localOnlyMode ? require('./local-db').db : require('./db'))
 
 // uTools / sidecar 的 db 写入体积上限（sidecar 1MB；uTools 同量级）。
 // 迁移不改变文档结构，只有可能出现「本来就超限」的统计档，put 失败时保留旧档即可。
@@ -162,26 +165,31 @@ let _done = false
  * 在 preload 装载期调用一次即可：早于渲染层模块初始化，
  * 也早于 sidecar 开始监听（桌面版），所以读到的都是迁移后的新文档 ID。
  */
-const migrateLegacyData = () => {
+const migrateLegacyData = (options = {}) => {
   if (_done) return { docIds: 0, ciphertexts: 0, skipped: true }
   // 这里刻意不预建密钥：只有 migrateCiphertexts 真需要把旧密文换成 v3 时，
   // crypto.encrypt() 才会落盘 crypto.key。否则空目录里会凭空多出一把密钥，
   // 而那个「只有 crypto.key 的残壳」会挡住真正的数据目录迁移（升级后看到空库）。
   _done = true
+  localOnlyMode = options && options.localOnly === true
   let docIds = 0
   let ciphertexts = 0
   try {
-    docIds = migrateDocIds()
-  } catch (e) {
-    console.error('[db-migrate] 文档 ID 迁移失败', e)
-  }
-  try {
-    ciphertexts = migrateCiphertexts()
-  } catch (e) {
-    console.error('[db-migrate] 密文换盐失败', e)
-  }
-  if (docIds || ciphertexts) {
-    console.log(`[db-migrate] 已迁移 ${docIds} 个文档 ID、${ciphertexts} 份密文`)
+    try {
+      docIds = migrateDocIds()
+    } catch (e) {
+      console.error('[db-migrate] 文档 ID 迁移失败', e)
+    }
+    try {
+      ciphertexts = migrateCiphertexts()
+    } catch (e) {
+      console.error('[db-migrate] 密文换盐失败', e)
+    }
+    if (docIds || ciphertexts) {
+      console.log(`[db-migrate] 已迁移 ${docIds} 个文档 ID、${ciphertexts} 份密文`)
+    }
+  } finally {
+    localOnlyMode = false
   }
   return { docIds, ciphertexts, skipped: false }
 }

@@ -1,6 +1,7 @@
 // desktop/sidecar/server.js
 //
-// 把既有 preload（dist/preload/services.js）包装成本机 HTTP 服务，供 Tauri 的 WebView 通过同步 XHR 调用。
+// 把既有 preload（桌面构建产物 dist-app/preload-desktop/services.js）包装成本机 HTTP 服务，
+// 供 Tauri 的 WebView 通过同步 XHR 调用。
 //
 // 关键设计：
 //   1. globalThis.window = globalThis —— services.js 以 window.xxx 访问全局，Node 下可直接映射。
@@ -53,6 +54,15 @@ try {
   services = globalThis.services;
   if (!services || typeof services !== "object") {
     throw new Error("services.js finished without attaching window.services");
+  }
+  // 桌面版保留本机浏览器采集；provider 在共享 subscriptions 模块之外注册，
+  // 所以 uTools 构建可以整块排除这些桌面专属模块。
+  try {
+    const subscriptions = require("./services/subscriptions");
+    require("./services/subscription-capture-desktop").register(subscriptions);
+    services.pickSubscriptionCookieDir = subscriptions.pickCookieDir;
+  } catch (e) {
+    console.error("[sidecar] 订阅浏览器采集初始化失败", e);
   }
   console.error(`[sidecar] services 已装载，方法数 ${Object.keys(services).length}`);
 } catch (e) {

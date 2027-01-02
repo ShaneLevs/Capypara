@@ -14,8 +14,6 @@ module.exports = {
     "handleQuickPanelEnter",
     "syncAgentCommands",
     "syncQuickPanelFeature",
-    "getUtoolsSyncStatus",
-    "syncUtoolsNow",
   ],
 
   claude: [
@@ -572,6 +570,7 @@ module.exports = {
     "probeSubscriptionPlatformToken",
     "pickSubscriptionCookieDir",
     "openSubscriptionLogin",
+    "getSubscriptionCaptureCapabilities",
     "getSubscriptionsTray",
     "fetchSubscriptionMonth",
   ],

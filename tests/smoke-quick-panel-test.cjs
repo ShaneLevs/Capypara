@@ -30,6 +30,9 @@ const ok = (cond, name, detail) => {
 
 const windows = []
 const features = new Map()
+const dispatchedEvents = []
+const mainShown = []
+const redirects = []
 const windowStub = () => {
   const win = {
     destroyed: false,
@@ -57,6 +60,10 @@ const windowStub = () => {
 const ipcHandlers = new Map()
 global.window = {
   location: { href: 'file:///plugin/index.html', origin: '' },
+  dispatchEvent: (event) => {
+    dispatchedEvents.push(event)
+    return true
+  },
   utools: {
     getPath: () => HOME,
     getNativeId: () => 'quick-panel-native',
@@ -73,7 +80,14 @@ global.window = {
     },
     sendToParent: () => {},
     hideMainWindow: () => true,
-    redirect: () => true,
+    showMainWindow: () => {
+      mainShown.push(true)
+      return true
+    },
+    redirect: (label, payload) => {
+      redirects.push([label, payload])
+      return true
+    },
     redirectHotKeySetting: () => {},
     getCmdHotKey: () => null,
     setFeature: (feature) => features.set(feature.code, feature),
@@ -193,6 +207,22 @@ async function main() {
   ok(windows[1].win.destroyed === true, '面板已显示时再次触发入口将其关闭')
   ok(windows[1].options.movable === true, '窗口允许移动')
 
+  panel.handleEnter({ code: panel.PANEL_CODE, type: 'text', payload: '', from: 'hotkey' })
+  await new Promise((resolve) => setImmediate(resolve))
+  const manageWindow = windows[2] && windows[2].win
+  await actionHandler({}, { id: 'manage-subs', action: 'manage-subscriptions', args: {} })
+  ok(!!manageWindow && manageWindow.destroyed === true, '订阅管理动作收起面板')
+  ok(mainShown.length === 1, '订阅管理动作显示主窗口')
+  ok(
+    redirects.some(([label]) => Array.isArray(label) && label[0] === 'Capypara' && label[1] === '通用配置'),
+    '订阅管理动作进入通用配置',
+  )
+  const navEvent = dispatchedEvents.find((event) => event && event.type === 'capypara-navigate')
+  ok(
+    !!navEvent && !!navEvent.detail && navEvent.detail.app === 'common' && navEvent.detail.tab === 'subscription',
+    '订阅管理动作派发主窗口导航事件',
+  )
+
   console.log('\n5. uTools 标题栏')
   const panelHtml = fs.readFileSync(path.join(__dirname, '../shared/panel/panel.html'), 'utf8')
   const bridgeSource = fs.readFileSync(path.join(__dirname, '../public/preload/panel-bridge.js'), 'utf8')
@@ -231,6 +261,7 @@ async function main() {
   ok(panelHtml.includes('agentMarkHtml'), '用量页 Agent 维度使用彩色 Agent 图标')
   ok(panelHtml.includes('brandMarkHtml(cat.markKey, usageLogos'), '用量页模型维度使用品牌图标')
   ok(panelHtml.includes('id="subs-manage"'), '订阅区提供管理入口')
+  ok(panelHtml.includes("invokeAction('manage-subscriptions')"), '订阅管理按钮请求直达订阅页的动作')
   ok(panelHtml.includes('id="subs-refresh"'), '订阅区提供全部刷新按钮')
   ok(panelHtml.includes('sub-peak-pill'), '余额型订阅显示峰谷标签')
   const desktopAdapter = fs.readFileSync(path.join(__dirname, '../shared/panel/desktop-adapter.js'), 'utf8')
@@ -239,6 +270,8 @@ async function main() {
   ok(!desktopAdapter.includes('mini_popup_open'), '桌面版不再调用小浮窗命令')
   const rustSource = fs.readFileSync(path.join(__dirname, '../src-tauri/src/main.rs'), 'utf8')
   ok(rustSource.includes('fn tray_popup_drag'), 'Rust 暴露托盘弹窗拖动命令')
+  ok(rustSource.includes('"manage-subscriptions"'), 'Rust 托盘动作支持订阅管理')
+  ok(rustSource.includes('capypara-navigate'), 'Rust 托盘动作派发主窗口导航事件')
   ok(!rustSource.includes('MINI_POPUP'), 'Rust 不再创建独立小浮窗窗口')
   ok(!rustSource.includes('fn mini_popup_'), 'Rust 不再保留小浮窗命令')
   ok(!rustSource.includes('MINI_DOCK_THRESHOLD'), 'Rust 不再保留贴边吸附逻辑')
@@ -323,6 +356,10 @@ async function main() {
   ok((servicesSource.match(/window\.utools\.onPluginEnter\(/g) || []).length === 1, 'preload 只注册一个 onPluginEnter')
   ok(servicesSource.includes('panel.handleEnter(action)'), 'preload 入口回调里处理快捷面板')
   ok(appSource.includes('handleQuickPanelEnter'), '页面把 enter 转回 preload')
+  ok(appSource.includes('capypara-navigate'), '页面监听主窗口导航事件')
+  const switchSource = fs.readFileSync(path.join(__dirname, '../src/Switch/index.vue'), 'utf8')
+  ok(switchSource.includes('applyNavigation'), 'Switch 处理主窗口导航请求')
+  ok(switchSource.includes('navigation-consumed'), 'Switch 应用导航后通知清理')
 
   fs.rmSync(HOME, { recursive: true, force: true })
   fs.rmSync(DATA, { recursive: true, force: true })

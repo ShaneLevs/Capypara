@@ -70,7 +70,9 @@ import { APP_TABS, DEEP_LINK_ROUTES } from "./appTabs";
 const props = defineProps({
   route: String,
   payload: String,
+  navigation: Object,
 });
+const emit = defineEmits(["navigation-consumed"]);
 
 const { t } = useI18n();
 const { activeApp, setActiveApp } = useAppContext();
@@ -211,6 +213,30 @@ const switchApp = (app) => {
   }
 };
 
+// 托盘 / 快捷面板的「管理订阅」等入口：主窗口显示后直接切到目标应用 + 页签。
+const applyNavigation = (nav) => {
+  if (!nav || !nav.app) return;
+  const tabs = APP_TABS[nav.app];
+  if (!tabs || !tabs.length) return;
+  const tab = tabs.some((item) => item.key === nav.tab) ? nav.tab : tabs[0].key;
+  setActiveApp(nav.app);
+  ensureAppActivated(nav.app);
+  if (nav.app !== "common" && visibleAgents.value && !visibleAgents.value[nav.app]) {
+    toggleAgentVisibility(nav.app, true);
+  }
+  markTabVisited(nav.app, tab);
+  activeTab.value = tab;
+  nextTick(() => window.dispatchEvent(new Event("resize")));
+  emit("navigation-consumed", nav.seq);
+};
+
+watch(
+  () => props.navigation,
+  (nav) => {
+    if (nav) applyNavigation(nav);
+  }
+);
+
 // 当前 agent 被隐藏（设置弹窗里取消勾选）→ 自动回到「通用」，不滞留在已隐藏的页面
 watch(
   visibleAgents,
@@ -269,6 +295,9 @@ onMounted(() => {
       }
     }, 100);
   }
+
+  // 主窗口首次挂载前收到的导航请求（如 uTools 面板唤起主窗口）
+  applyNavigation(props.navigation);
 });
 
 onUnmounted(() => {
@@ -676,4 +705,3 @@ onUnmounted(() => {
   }
 }
 </style>
-
