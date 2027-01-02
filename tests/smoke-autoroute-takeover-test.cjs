@@ -64,6 +64,9 @@ const autoroute = require('../public/preload/services/autoroute')
 // window.services 是包装后的写入口：这里只装载 preload 入口，拿到真实的
 // writeAutoRouteConfig（含托管自动同步）与托管读取接口，和渲染层调用同一套
 require('../public/preload/services.js')
+// uTools 版按页面挂载 window.services：网关页 + 通用配置页提供本测试用到的写入口。
+window.capyparaPageServices.activate('common:autoroute')
+window.capyparaPageServices.activate('common:config')
 const SVC = window.services
 // services.js 装载后读写走共享本地库，这里的读写都指向同一份文档。
 // 文档 ID 里的 nativeId 是共享库自己算的设备 ID（跨 win/mac 一致的哈希），不是 uTools 宿主 ID
@@ -434,4 +437,3 @@ waitWindow(400).then(() => {
   console.log(`\n通过 ${passed}/${passed + failed}`)
   process.exit(failed === 0 ? 0 : 1)
 })
-

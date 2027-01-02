@@ -139,6 +139,28 @@ const readCommonProviders = () => {
   };
 };
 
+// 渲染层展示 / 选模型用：只返回供应商名与模型精简清单（id / name / contextWindow / cost），
+// 不解密 API Key，也不带 headers / options 等可能含敏感信息的字段。
+// 订阅小票与网关页只需要模型价格 / 名称，不需要接触通用配置里的明文凭据。
+const getCommonProviderModels = () => {
+  const data = readDoc(DOC_PROVIDERS, null) || DEFAULT_PROVIDERS;
+  const providers = Array.isArray(data.providers) ? data.providers : [];
+  return {
+    providers: providers.map((p) => ({
+      name: p.name,
+      models: (Array.isArray(p.models) ? p.models : []).map((model) => {
+        const m = normalizeCommonModel(model);
+        return {
+          id: m.id,
+          name: m.name || m.id,
+          contextWindow: Number(m.contextWindow) || 0,
+          cost: m.cost,
+        };
+      }),
+    })),
+  };
+};
+
 // 托盘弹窗的网关配置只需要供应商名与模型清单：单独出一份脱敏结构，
 // 不让解密后的 apiKey 跟着 readCommonProviders 走一遍本地 HTTP。
 // 模型带 markKey（命中品牌时的 logo id，未命中为空串），响应附一次本次用到的 logos，
@@ -1152,6 +1174,7 @@ const getCommonSkillsPath = () => {
 module.exports = {
   COMMON_SKILLS_DIR,
   readCommonProviders,
+  getCommonProviderModels,
   getGatewayRouteOptions,
   writeCommonProviders,
   getCommonProviderList,

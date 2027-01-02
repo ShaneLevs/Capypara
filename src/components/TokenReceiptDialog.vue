@@ -105,7 +105,8 @@ const loadPriceContext = () => {
     configCache.value = {};
   }
   try {
-    const res = window.services.readCommonProviders();
+    // 只取供应商名与模型清单估价，不读取解密后的 API Key。
+    const res = window.services.getCommonProviderModels();
     providersCache.value = (res && res.providers) || [];
   } catch (e) {
     providersCache.value = [];

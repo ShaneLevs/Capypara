@@ -20,6 +20,22 @@ const IPC_REQUEST = 'capypara-panel:rpc'
 const IPC_RESULT = 'capypara-panel:result'
 const IPC_ACTION = 'capypara-panel:action'
 
+// 主 preload 在装配完服务后注入私有全量对象。快捷面板是独立窗口，运行在同一
+// preload 进程里，不应受主页面「按页面挂载 window.services」的影响；测试直接
+// require 本模块时没有注入，仍回退到 window.services stub。
+let serviceSource = null
+function setServiceSource(source) {
+  serviceSource = typeof source === 'function' ? source : null
+}
+function getServices() {
+  try {
+    const services = serviceSource ? serviceSource() : window.services
+    return services || {}
+  } catch (e) {
+    return window.services || {}
+  }
+}
+
 const SERVICE_METHODS = new Set([
   'getPanelContext',
   'getAutoRouteStatus',
@@ -137,7 +153,8 @@ function localePreference() {
   } catch (e) {
     /* 按当前运行语言兜底 */
   }
-  const current = window.services && window.services.getLocale && window.services.getLocale()
+  const services = getServices()
+  const current = services.getLocale && services.getLocale()
   if (current === 'en-US' || current === 'zh-CN') return current
   try {
     return String(Intl.DateTimeFormat().resolvedOptions().locale || '').startsWith('zh') ? 'zh-CN' : 'en-US'
@@ -178,7 +195,7 @@ async function handleRequest(win, payload) {
       sendResult(win, id, true, panelContext(), '')
       return
     }
-    const fn = window.services && window.services[method]
+    const fn = getServices()[method]
     if (typeof fn !== 'function') throw new Error('service unavailable: ' + method)
     sendResult(win, id, true, await fn(...args), '')
   } catch (e) {
@@ -187,10 +204,11 @@ async function handleRequest(win, payload) {
 }
 
 async function restartGateway() {
-  const config = (window.services && window.services.readAutoRouteConfig()) || {}
+  const services = getServices()
+  const config = (services.readAutoRouteConfig && services.readAutoRouteConfig()) || {}
   if (!config.enabled) return { ok: false, reason: 'disabled' }
-  await window.services.stopAutoRoute()
-  await window.services.startAutoRoute()
+  await services.stopAutoRoute()
+  await services.startAutoRoute()
   return { ok: true }
 }
 
@@ -395,6 +413,7 @@ function init() {
 
 module.exports = {
   init,
+  setServiceSource,
   openPanel,
   handleEnter,
   isPanelEntry,

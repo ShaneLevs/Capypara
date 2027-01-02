@@ -73,6 +73,9 @@ global.window = {
 }
 
 require(path.join(ROOT, 'public/preload/services.js'))
+// uTools 版按页面挂载 window.services：本测试覆盖配置读写，进入配置页后挂载对应方法。
+window.capyparaPageServices.activate('claude:config')
+window.capyparaPageServices.activate('common:config')
 const localDb = require(path.join(ROOT, 'public/preload/services/local-db.js'))
 
 let passed = 0

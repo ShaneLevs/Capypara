@@ -1,7 +1,9 @@
-// window.services 的静态允许清单。
+// window.services 的静态允许清单（不是运行时全量挂载清单）。
 //
 // 渲染层可以直接访问 window.services，因此这里必须显式声明对外方法/常量；
 // 新增接口时同步登记，检查脚本 tests/smoke-service-api-test.cjs 会在构建前跑。
+// 实际挂载由 service-page-scopes.js 按页面决定：uTools 版启动只挂 core，进入页面后
+// 只追加该页白名单里的方法；本清单只保证任何被挂载的方法都已登记。
 const manifest = {
   runtime: [
     "getNativeId",
@@ -500,6 +502,7 @@ const manifest = {
 
   common: [
     "readCommonProviders",
+    "getCommonProviderModels",
     "writeCommonProviders",
     "getCommonProviderList",
     "addCommonProvider",

@@ -297,7 +297,8 @@ const routeBrandOf = (value) => {
 
 // 模型级联的选项来自通用配置的供应商主数据，可能在其他页签里刚改过
 const loadProviders = () => {
-  providers.value = window.services.readCommonProviders().providers;
+  // 网关页只选模型 / 估价，不需要通用配置里的明文 API Key。
+  providers.value = window.services.getCommonProviderModels().providers;
 };
 
 const loadAll = () => {

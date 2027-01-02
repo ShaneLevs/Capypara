@@ -65,6 +65,7 @@ import { useAutoRouteStatus } from "../composables/useAutoRouteStatus";
 import { useAppUpdate } from "../composables/useAppUpdate";
 import { useAgentVisibility } from "../composables/useAgentVisibility";
 import { providePageContext } from "../composables/usePageRefresh";
+import { activatePageServices } from "../composables/usePageServiceScope";
 import { APP_TABS, DEEP_LINK_ROUTES } from "./appTabs";
 
 const props = defineProps({
@@ -112,6 +113,10 @@ const ASSET_BASE = import.meta.env.BASE_URL;
 const activeTab = ref("config");
 // 各页面视图通过 usePageRefresh 订阅：切到自己的 agent + 页签时自动刷新一次
 providePageContext(activeTab);
+// uTools 版：进入页面时让 preload 挂载该页需要的 window.services 方法（桌面版为空操作）。
+// 在子视图挂载 / onMounted 前先激活首屏页面，避免页面第一次读配置时方法还没挂上。
+const activateCurrentPage = () => activatePageServices(`${activeApp.value}:${activeTab.value}`);
+activateCurrentPage();
 const skillViewRef = ref(null);
 const ocSkillViewRef = ref(null);
 const commonSkillViewRef = ref(null);
@@ -186,8 +191,15 @@ const replayViewAnimation = () => {
 // 标签页/应用切换时自动标记已访问，保持组件不销毁
 watch([activeTab, activeApp], () => {
   markTabVisited(activeApp.value, activeTab.value);
+  activateCurrentPage();
   mountVisitedTabsAfterPaint();
   replayViewAnimation();
+});
+
+// 设置弹窗首次打开或切换页签时，同样按页面挂载（设置页用 v-show 保留状态，
+// 关闭后不撤销，避免已挂载组件在后台继续调用时缺方法）。
+watch([showSettings, settingsTab], ([visible, tab]) => {
+  if (visible) activatePageServices(`settings:${tab}`);
 });
 
 const appLabel = computed(

@@ -4,6 +4,7 @@ import { build as esbuildBuild } from 'esbuild'
 import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { writeServicePageScopes } from './scripts/service-page-scopes.mjs'
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
 
@@ -247,6 +248,10 @@ function bundlePreloadPlugin() {
         // 两个发行版都会写 preload 输出目录，Vite 又会清空各自 outDir，构建期间必须独占，
         // 否则同时运行的 dev 服务器写 preload 会失败。
         releaseBuildLock = await acquireDistLock()
+        // 直接运行 vite build 时也保证页面服务作用域是最新的；npm run build 已由
+        // services:check 提前校验，这里只在源码变化时重写。
+        const scopeResult = writeServicePageScopes()
+        if (scopeResult.changed) console.log('[services] 页面服务作用域已更新')
         await buildPreload()
         return
       }
@@ -292,6 +297,12 @@ function bundlePreloadPlugin() {
       }
     },
     async configureServer(server) {
+      // dev 启动时先按当前源码刷新页面作用域，再复制 preload。
+      try {
+        writeServicePageScopes()
+      } catch (error) {
+        console.error('[services] 生成页面服务作用域失败:', error)
+      }
       await buildPreloadForDev()
       server.middlewares.use('/panel.html', (_req, res) => {
         res.setHeader('Content-Type', 'text/html; charset=utf-8')
@@ -308,6 +319,29 @@ function bundlePreloadPlugin() {
       watcher.add(path.resolve(__dirname, 'shared/panel/**'))
       // 品牌数据 / 判定模块同时被 preload 与渲染层使用，改动后两边都要重建。
       watcher.add(path.resolve(__dirname, 'shared/modelBrands/**'))
+      // 页面里新增 window.services 调用时，同步刷新页面作用域并重建 preload。
+      // 写文件会触发 public/preload 的监听重建；这里再主动重建并整页刷新，
+      // 确保 dev 下页面与 preload 白名单一致。
+      watcher.add(path.resolve(__dirname, 'src/**'))
+      let scopeTimer = null
+      const refreshPageScopes = () => {
+        if (scopeTimer) clearTimeout(scopeTimer)
+        scopeTimer = setTimeout(async () => {
+          scopeTimer = null
+          try {
+            const result = writeServicePageScopes()
+            if (!result.changed) return
+            console.log('[services] 页面服务作用域已更新，重新构建 preload...')
+            await buildPreloadForDev()
+            server.ws.send({ type: 'full-reload' })
+          } catch (error) {
+            console.error('[services] 生成页面服务作用域失败:', error)
+          }
+        }, 150)
+      }
+      watcher.on('change', (file) => {
+        if (file.replace(/\\/g, '/').includes('/src/')) refreshPageScopes()
+      })
       watcher.on('change', async (file) => {
         const normalized = file.replace(/\\/g, '/')
         if (

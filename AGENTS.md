@@ -14,6 +14,7 @@ npm run version:check
 npm run i18n:check
 npm run routes:check
 npm run services:check
+npm run services:scopes   # 页面里新增/删除 window.services 调用后重新生成页面作用域白名单
 npm run bump -- 1.0.2  # 同步 5 处版本号，勿手改单个文件
 npm run web:dev        # 产品站（落地页 + 文档），localhost:5174
 npm run web:build      # 产品站 → website/.vitepress/dist/
@@ -28,6 +29,7 @@ npm run web:build      # 产品站 → website/.vitepress/dist/
 ## 核心结构
 
 - **Fat Preload**：文件、网络、子进程都在 `public/preload/services/`；`services.js` 初始化 DB 分流（桌面 `local-db.js` / uTools `utools.db` + 本地库）并装配 `window.services` / `window.capyparaDb`，公开 API 面保持稳定。preload 以源码模块发布：`public/preload/services.js` 直接作为入口，`services/`（含 `usage-worker.js`）、`node_modules` 与 `shared/i18n` 随包复制；uTools 构建输出到 `dist/preload/`，桌面版输出到 `dist-app/preload-desktop/` 供 sidecar 组装，两个发行版不共用 preload 目录。只有 `panel-bridge.js` 由 esbuild 独立打包。`window.capyparaDb` 经 `renderer-db.js` 按业务文档 ID 白名单收窄，不直接暴露本地库实例。
+- **页面服务作用域（window.services）**：`services.js` 先把所有业务方法组装到私有 `allServices`，按 `api-manifest.js` 过滤后由 `service-scope-runtime.js` 建 facade。uTools 版启动只挂载 `service-page-scopes.js` 的 `core`（语言、模型目录、网络偏好、网关状态等首帧必需项）；`src/Switch/index.vue` 在进入 `app:tab` 或设置页签时调用 `window.capyparaPageServices.activate(pageId)`，preload 只追加该页白名单里的方法（配置读写 / 用量统计 / 安装能力随页面分离）。激活接口只接受页面 ID，不接受任意方法名；已访问页面用 v-show 保活，对应方法在本次会话内保留。桌面 sidecar 的 RPC 桥在启动时调用 `activateAll()` 保持全量出口。`service-page-scopes.js` 由 `scripts/update-service-page-scopes.mjs` 从视图依赖闭包与 `:service-config` 动态安装配置生成：新增页面或在页面里新增 `window.services` 调用后运行 `npm run services:scopes`，`services:check` / 构建会校验是否过期；未登记到任何页面或 core 闭包的引用会让生成器直接报错。快捷面板 `panel.js` 直接读私有 `allServices`（`setServiceSource`），不依赖按页面挂载的 facade。用量页与网关页只通过 `getCommonProviderModels` 读取供应商名与模型精简清单（id / name / contextWindow / cost），不解密 API Key；`readCommonProviders` 仍供 preload 内部模块使用，但不挂到任何页面。
 - **App Context**：`useAppContext` 使用模块级 ref，不用 provide/inject 共享页面状态。
 - **视图**：`src/Switch/<app>/ConfigView|McpView|SkillView|PluginView|UsageView|TasteView.vue` + 同名 `styles/`（按应用能力取舍，TasteView 目前仅 Command Code 使用）。共享组件放 `src/components/`，共享逻辑放 `src/composables/`，单应用子组件放 `src/Switch/<app>/components/`。Agent 名称、图标、默认顺序只维护在 `composables/agentMeta.js`，该文件必须纯数据、无副作用。
 - **自动刷新**：`index.vue` 调 `providePageContext(activeTab)`；`v-show` 页面用 `usePageRefresh(app, tab, refresh)`，首屏也用同一 refresh。刷新按钮绑定 `loading || autoRefreshing`，自动刷新至少显示 400ms。`ConfigView` 通常因 `v-if` 重建，用 `onMounted(refreshNow)`。联网类自动刷新（模型目录 24 小时检查、订阅用量自动刷新）受 `services/network-prefs.js` 的本地偏好控制，设置页「同步与数据 → 网络访问」可关闭；关闭后只读缓存，手动拉取/刷新仍可用。

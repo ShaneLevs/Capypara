@@ -246,7 +246,9 @@ const wrapRename = (renameFn) =>
     return result;
   };
 
-window.services = {
+// 所有业务方法先集中组装在私有对象里；uTools 版只把当前页面需要的方法挂到
+// window.services（见下方 SERVICE_SCOPE 区块与 service-page-scopes.js）。
+const allServices = {
   getNativeId,
   // 模型目录（预设 + 品牌图标）：运行时缓存数据，渲染层启动取整包、设置页手动刷新
   getModelCatalogData: modelCatalog.getModelCatalogData,
@@ -515,6 +517,8 @@ window.services = {
   // ==================== 通用配置（主数据库） ====================
 
   readCommonProviders: common.readCommonProviders,
+  // 小票 / 网关页只需要模型名与价格，不能把解密后的 API Key 交给用量页
+  getCommonProviderModels: common.getCommonProviderModels,
   // 托盘弹窗的网关模型选择：只给供应商名与模型清单（不含 apiKey）
   getGatewayRouteOptions: common.getGatewayRouteOptions,
   writeCommonProviders: common.writeCommonProviders,
@@ -996,17 +1000,35 @@ window.services = {
   },
 };
 
-// 静态允许清单是 window.services 的唯一对外边界：构建期检查会比对这里实际挂出的键。
+// 快捷面板运行在同一 preload 进程里，直接读私有全量对象；不能让它依赖按页面挂载的
+// window.services（否则面板可能在任意页面调用未挂载的方法）。
+panel.setServiceSource(() => allServices);
+
+// ===== SERVICE_SCOPE_BEGIN =====
+// 静态允许清单是 window.services 的唯一对外边界：先按 manifest 过滤私有全量对象，
+// 再按页面挂载。uTools 版启动只挂 core，进入页面时由渲染层调用
+// window.capyparaPageServices.activate(pageId) 追加该页方法；桌面 sidecar 需要
+// 启动时读取完整清单供 RPC 桥使用，保持一次性全量挂载。
 try {
   const apiManifest = require("./services/api-manifest");
   const allowed = new Set(Object.values(apiManifest).flat());
-  for (const key of Object.keys(window.services)) {
-    if (!allowed.has(key)) delete window.services[key];
+  for (const key of Object.keys(allServices)) {
+    if (!allowed.has(key)) delete allServices[key];
+  }
+  const { createScopedServices } = require("./services/service-scope-runtime");
+  const pageScopes = require("./services/service-page-scopes");
+  const scoped = createScopedServices(allServices, pageScopes);
+  window.services = scoped.services;
+  if (IS_DESKTOP) {
+    scoped.activateAll();
+  } else {
+    window.capyparaPageServices = scoped.pageServices;
   }
 } catch (e) {
-  console.error("[services] API manifest 装载失败", e);
+  console.error("[services] API manifest / 页面作用域装载失败", e);
   throw e;
 }
+// ===== SERVICE_SCOPE_END =====
 
 // ==================== 智能体启停指令同步：生命周期自愈 ====================
 // 注意：uTools API 没有 onPluginReady 回调（误用会抛 TypeError 并中断后续注册，
