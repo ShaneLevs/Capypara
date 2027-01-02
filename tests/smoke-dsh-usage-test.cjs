@@ -65,6 +65,20 @@ const SMALL_SAME_DAY = [
   JSON.stringify({ type: 'assistant/message', time: Date.parse('2026-01-05T09:01:00Z'), data: { usage: { inputTokens: 1, outputTokens: 1, totalTokens: 2 }, message: { source: { model: 'retired-model' } } } }),
 ].join('\n') + '\n'
 
+// 新用例的通用构造器：v4 会话头 / 带 turn+step 的 assistant/message / 明文 JSONL 日志
+const usageOf = (input, output, cacheRead = 0, cacheWrite = 0) => ({
+  inputTokens: input, outputTokens: output, cacheReadTokens: cacheRead, cacheWriteTokens: cacheWrite,
+  totalTokens: input + output + cacheRead + cacheWrite,
+})
+const sessionHeader = (id, createdAt, extra = {}) => ({
+  type: 'session', version: 4, id, createdAt, cwd: `/tmp/${id}`, isSeeded: false, delegationDepth: 0, ...extra,
+})
+const assistantMessage = (seq, time, usage, model = 'deepseek-flash', turn = 1, step = 1) => ({
+  type: 'assistant/message', seq, time,
+  data: { turn, step, usage, message: { source: { kind: 'model', provider: 'deepseek-official', model } } },
+})
+const plainLog = (events) => Buffer.from(events.map((e) => JSON.stringify(e)).join('\n') + '\n', 'utf8')
+
 const sessionsRoot = path.join(tmp, 'sessions')
 const HISTORY_DOC = 'agent_usage_dsh_test-native'
 const writeLog = (relDir, name, chunks) => {
@@ -232,17 +246,18 @@ eq(result.summary.totalTokens, 1070, '日志被清理后回放历史档，统计
 eq(result.summary.messageCount, 0, '回放历史时无实时消息数')
 eq(result.modelStats[0].name, 'deepseek-flash', '回放历史时模型分布仍可显示')
 
-// 同一天日志缩水（旧日志被清理 / 压缩）：取历史较大值，不被覆盖
+// 同一天旧会话被清理、另一个新会话仍在：历史会话保留，新会话增量照常累加
 rmLogs()
 writeLog(path.join('proj-small', 'session-small'), 'session.v4.jsonl', [Buffer.from(SMALL_SAME_DAY, 'utf8')])
 result = dshUsage.readDshUsage(true)
-eq(result.summary.totalTokens, 1070, '同一天取较大值：日志缩水后历史不被覆盖')
-eq(result.modelStats.length, 1, '模型分布同样取历史档')
+eq(result.summary.totalTokens, 1072, '同一天：被清理会话的历史保留 + 新会话增量累加')
+eq(result.modelStats.length, 2, '模型分布合并当天两个会话')
 eq(result.modelStats[0].name, 'deepseek-flash', '历史模型名保留（不退化成本次解析的模型）')
 eq(result.contributions.find((d) => d.date === '2026-01-05').models['deepseek-flash'].cacheReadTokens, 900, '历史缓存明细保留')
+ok(!!result.contributions.find((d) => d.date === '2026-01-05').models['retired-model'], '新会话的模型不被历史整天覆盖')
 
-// 落库写回的是合并后的结果：历史档不会被缩水结果清掉
-eq(savedDocs.get(HISTORY_DOC).days['2026-01-05'].tokens, 1070, '落库写回合并结果，历史档不缩水')
+// 落库写回的是合并后的结果：历史档不会被缩水结果清掉，也不会吞掉新会话
+eq(savedDocs.get(HISTORY_DOC).days['2026-01-05'].tokens, 1072, '落库写回合并结果，历史不缩水且增量保留')
 
 // ==================== 8. 旧落库带 provider 前缀 → 读历史时剥前缀（同名合并） ====================
 console.log('8. 旧前缀历史迁移')
@@ -267,6 +282,162 @@ eq(Object.keys(migratedDay.models), ['deepseek-flash'], '历史 models 键剥前
 eq(migratedDay.models['deepseek-flash'].inputTokens, 130, '同名模型用量合并（input=130）')
 eq(migratedDay.models['deepseek-flash'].outputTokens, 100, '同名模型用量合并（output=100）')
 eq(result.modelStats[0].name, 'deepseek-flash', '回放时模型分布无前缀')
+
+// ==================== 9. 分叉会话：跳过继承前缀 ====================
+console.log('9. 分叉会话继承前缀不重复计入')
+rmSessions()
+{
+  const t0 = Date.parse('2026-01-08T10:00:00Z')
+  const inherited = assistantMessage(2, t0 + 1000, usageOf(900, 100), 'parent-model')
+  writeLog(path.join('proj-fork', 'session-parent'), 'session.v4.jsonl', [plainLog([
+    sessionHeader('session-parent', t0),
+    inherited,
+  ])])
+  writeLog(path.join('proj-fork', 'session-child'), 'session.v4.jsonl', [plainLog([
+    sessionHeader('session-child', t0 + 2000, { isSeeded: true, origin: 'side', parentSession: 'session-parent' }),
+    inherited,
+    { type: 'session/end-seed', seq: 3, time: t0 + 2000, data: { inherited: true } },
+    assistantMessage(4, t0 + 3000, usageOf(180, 20), 'child-model', 2, 1),
+  ])])
+  result = dshUsage.readDshUsage(true)
+  eq(result.summary.totalTokens, 1200, '子会话继承的父会话 1000 不重复计数，只计自身新增 200')
+  eq(result.summary.messageCount, 2, '父会话消息 1 + 子会话新增消息 1，继承前缀不重复')
+  eq(result.summary.sessionCount, 2, '父、子会话各计一个')
+  eq(result.modelStats.map((m) => [m.name, m.tokens]), [['parent-model', 1000], ['child-model', 200]], '继承前缀的模型归属也不重复计入')
+}
+
+// ==================== 10. 失败/重试尝试与槽位替换 ====================
+console.log('10. assistant/attempt 用量与替换语义')
+{
+  const t = Date.parse('2026-01-09T10:00:00Z')
+  const route = { type: 'request/context', seq: 1, time: t, data: { provider: 'deepseek-official', model: 'route-model' } }
+
+  // 已结束的失败尝试单独计费，随后最终消息另计
+  rmSessions()
+  writeLog('proj-retry/session-retry', 'session.v4.jsonl', [plainLog([
+    sessionHeader('session-retry', t),
+    route,
+    {
+      type: 'assistant/attempt', seq: 2, time: t + 1000,
+      data: {
+        turn: 1, step: 1,
+        stream: [
+          { type: 'chunk', time: t + 900, chunk: { type: 'usage', usage: usageOf(500, 0) } },
+          { type: 'chunk', time: t + 1000, chunk: { type: 'finish' } },
+        ],
+      },
+    },
+    assistantMessage(3, t + 2000, usageOf(600, 50), 'final-model'),
+  ])])
+  result = dshUsage.readDshUsage(true)
+  eq(result.summary.totalTokens, 1150, '失败尝试 500 + 最终消息 650 都计入')
+  eq(result.summary.messageCount, 1, 'attempt 不算消息数')
+  eq(result.modelStats.map((m) => [m.name, m.tokens]), [['final-model', 650], ['route-model', 500]], 'attempt 的模型取最近的 request/context')
+
+  // 未结束的 attempt 被同 turn/step 的最终消息替换，不能叠加
+  rmSessions()
+  writeLog('proj-replace/session-replace', 'session.v4.jsonl', [plainLog([
+    sessionHeader('session-replace', t),
+    route,
+    {
+      type: 'assistant/attempt', seq: 2, time: t + 1000,
+      data: { turn: 1, step: 1, stream: [{ type: 'chunk', time: t + 900, chunk: { type: 'usage', usage: usageOf(700, 0) } }] },
+    },
+    assistantMessage(3, t + 2000, usageOf(800, 50)),
+  ])])
+  result = dshUsage.readDshUsage(true)
+  eq(result.summary.totalTokens, 850, '同 turn/step 的后续样本替换前一份，不重复累计')
+  eq(result.modelStats.map((m) => [m.name, m.tokens]), [['deepseek-flash', 850]], '替换后按最终消息的模型归属')
+
+  // retry-started 关闭槽位：之前未 finish 的 attempt 也作为独立计费样本保留
+  rmSessions()
+  writeLog('proj-retry-close/session-retry-close', 'session.v4.jsonl', [plainLog([
+    sessionHeader('session-retry-close', t),
+    route,
+    {
+      type: 'assistant/attempt', seq: 2, time: t + 1000,
+      data: { turn: 1, step: 1, stream: [{ type: 'chunk', time: t + 900, chunk: { type: 'usage', usage: usageOf(300, 0) } }] },
+    },
+    { type: 'llm/retry-started', seq: 3, time: t + 1100, data: { turn: 1, step: 1 } },
+    {
+      type: 'assistant/attempt', seq: 4, time: t + 2000,
+      data: {
+        turn: 1, step: 1,
+        stream: [
+          { type: 'chunk', time: t + 1900, chunk: { type: 'usage', usage: usageOf(400, 0) } },
+          { type: 'chunk', time: t + 2000, chunk: { type: 'finish' } },
+        ],
+      },
+    },
+    assistantMessage(5, t + 3000, usageOf(500, 0), 'final-model'),
+  ])])
+  result = dshUsage.readDshUsage(true)
+  eq(result.summary.totalTokens, 1200, 'retry-started 前 300 + 重试 400 + 最终 500 都独立计入')
+}
+
+// ==================== 11. 压缩摘要用量 ====================
+console.log('11. compaction/summary 计费请求')
+rmSessions()
+{
+  const t = Date.parse('2026-01-10T10:00:00Z')
+  writeLog('proj-compact/session-compact', 'session.v4.jsonl', [plainLog([
+    sessionHeader('session-compact', t),
+    {
+      type: 'compaction/summary', seq: 2, time: t + 1000,
+      data: { provider: 'deepseek-official', model: 'summary-model', usage: usageOf(300, 100) },
+    },
+  ])])
+  result = dshUsage.readDshUsage(true)
+  eq(result.summary.totalTokens, 400, '压缩摘要用量计入总量')
+  eq(result.summary.messageCount, 0, '摘要不冒充对话消息')
+  eq(result.modelStats.map((m) => [m.name, m.tokens]), [['summary-model', 400]], '摘要按自身 provider/model 归属')
+}
+
+// ==================== 12. 真实带 / 的模型名不被历史回放裁剪 ====================
+console.log('12. 模型名带斜杠的历史回放')
+rmSessions()
+{
+  const t = Date.parse('2026-01-11T10:00:00Z')
+  writeLog('proj-slash/session-slash', 'session.v4.jsonl', [plainLog([
+    sessionHeader('session-slash', t),
+    assistantMessage(2, t + 1000, usageOf(100, 20), 'meta-llama/Llama-4'),
+  ])])
+  result = dshUsage.readDshUsage(true)
+  eq(result.modelStats.map((m) => [m.name, m.tokens]), [['meta-llama/Llama-4', 120]], '实时解析保留完整模型名')
+  const slashDoc = savedDocs.get(HISTORY_DOC)
+  eq(slashDoc.modelKeyVersion, 2, '新历史档带模型键版本标记')
+  ok(!!slashDoc.sessionDays['session-slash'], '新历史档按会话保存明细')
+  rmLogs()
+  result = dshUsage.readDshUsage(true)
+  eq(result.summary.totalTokens, 120, '日志清理后回放历史')
+  eq(result.modelStats.map((m) => [m.name, m.tokens]), [['meta-llama/Llama-4', 120]], '历史回放不把真实模型名当旧 provider 前缀')
+}
+
+// ==================== 13. 旧历史迁移后同一天继续累加新会话 ====================
+console.log('13. 旧历史迁移后新增会话增量')
+rmLogs()
+savedDocs.set(HISTORY_DOC, {
+  _id: HISTORY_DOC,
+  days: {
+    '2026-02-01': {
+      tokens: 2000, inputTokens: 1900, outputTokens: 100,
+      models: { 'deepseek-official/deepseek-flash': { inputTokens: 100, outputTokens: 60, cacheReadTokens: 800, cacheCreationTokens: 0 } },
+    },
+  },
+  updatedAt: Date.now(),
+})
+result = dshUsage.readDshUsage(true)
+eq(result.summary.totalTokens, 2000, '旧历史回放并完成会话化迁移')
+{
+  const t = Date.parse('2026-02-01T12:00:00Z')
+  writeLog('proj-after-legacy/session-after-legacy', 'session.v4.jsonl', [plainLog([
+    sessionHeader('session-after-legacy', t),
+    assistantMessage(2, t + 1000, usageOf(10, 5), 'new-model'),
+  ])])
+  result = dshUsage.readDshUsage(true)
+  eq(result.summary.totalTokens, 2015, '迁移后同一天新增会话的 15 不丢')
+  ok(!!result.contributions.find((d) => d.date === '2026-02-01')?.models['new-model'], '新增会话模型并入当天模型分布')
+}
 
 console.log(`\n结果: ${passed} 通过, ${failed} 失败`)
 fs.rmSync(tmp, { recursive: true, force: true })

@@ -281,6 +281,52 @@ dsh.removeDshOfficial()
 dsh.deleteDshProvider(guardRoute)
 ok(dsh.getDshDefaultModel() === null, '清理全部路由后默认模型条目移除')
 
+// ==================== 12.5 DSH 账号登录状态（只读） ====================
+console.log('12.5 DSH 账号登录状态')
+const accountPatchBackup = readPatchRaw()
+const accountKey = 'deepseek-account-platform/default'
+const accountBase = readCreds() || {}
+{
+  const writeAccountCreds = (records) => {
+    fs.writeFileSync(credPath, yaml.dump({ ...accountBase, records }, { lineWidth: -1 }), { encoding: 'utf-8', mode: 0o600 })
+  }
+  fs.writeFileSync(patchPath, '[]\n', 'utf-8')
+  writeAccountCreds({})
+  let cfg = dsh.getDshConfig()
+  eq(cfg.account.status, 'signed-out', '没有账号记录时为未登录')
+  eq(cfg.account.credentialStored, false, '没有账号记录时 credentialStored=false')
+  ok(dsh.hasDshConfig() === false, '只有其他 refs、没有账号记录时不算 DSH 配置')
+
+  writeAccountCreds({
+    [accountKey]: {
+      kind: 'grant',
+      payload: { version: 1, token: 'account-test-token', issuer: 'https://platform.deepseek.com' },
+    },
+  })
+  cfg = dsh.getDshConfig()
+  eq(cfg.account.status, 'credential-stored', '有效账号授权记录识别为已保存登录凭据')
+  eq(cfg.account.credentialStored, true, '已保存账号授权时 credentialStored=true')
+  eq(cfg.account.route, 'deepseek-account', '账号路由为 deepseek-account')
+  eq(cfg.account.recordKey, accountKey, '读取 DSH 的账号授权记录键')
+  ok(!JSON.stringify(cfg).includes('account-test-token'), 'getDshConfig 不返回账号 token')
+  ok(dsh.hasDshConfig() === true, '只有账号登录时也视为 DSH 已有配置')
+
+  writeAccountCreds({
+    [accountKey]: {
+      kind: 'grant',
+      payload: { version: 1, token: '', issuer: 'https://platform.deepseek.com' },
+    },
+  })
+  cfg = dsh.getDshConfig()
+  eq(cfg.account.status, 'invalid', '授权记录字段不完整识别为 invalid')
+  eq(cfg.account.credentialStored, true, 'invalid 记录仍标记为存在')
+
+  fs.writeFileSync(credPath, 'refs:\n  BROKEN: [oops\n', 'utf-8')
+  cfg = dsh.getDshConfig()
+  eq(cfg.account.status, 'unknown', '凭据文件损坏时登录状态为 unknown 且不抛错')
+}
+fs.writeFileSync(patchPath, accountPatchBackup, 'utf-8')
+
 const before = readPatchRaw()
 fs.writeFileSync(patchPath, '- id: llm-deepseek\n  config: [bad\n  yaml :::', 'utf-8')
 const bad = fs.readFileSync(patchPath, 'utf-8')

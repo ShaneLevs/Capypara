@@ -92,7 +92,7 @@ const CLIENT_UA_LABELS = [
   ["qoder", "Qoder"],
   ["zcode", "ZCode"],
   ["hermes", "Hermes"],
-  ["dsh", "DSH"],
+  ["deepseek-harness", "DSH"],
   ["grok", "Grok Build"],
   ["cline", "Cline"],
   ["command-code", "Command Code"],

@@ -521,6 +521,12 @@ DSH（DeepSeek Harness）:
   凭据引用名自动派生（界面不填）：第三方 = <路由名大写，非字母数字转 _>_API_KEY；官方 = DEEPSEEK_API_KEY（与 dsh 默认一致）
   密钥：<DSH_HOME>/.credentials.yaml 顶层 refs 字典（{ 引用名: 密钥 }）——patch 不含明文密钥；
     只增删受管引用，version / records（OAuth 授权记录）等其余内容原样往返；删除路由且无其他引用时清理对应密钥
+  账号登录识别（只读）：dsh 官方账号路由 deepseek-account 的登录凭据由 dsh 自身保存在
+    .credentials.yaml 的 records['deepseek-account-platform/default']（kind=grant，payload.version=1 + token + issuer）。
+    getDshConfig().account 只返回路由 / 记录键 / status（credential-stored | signed-out | invalid | unknown）与
+    credentialStored，不读取或返回 token；有已保存账号凭据时 hasDshConfig 也视为已有配置。
+    配置页单独显示账号登录状态，已有账号登录时不再把官方 API Key 路由未配置误报成无法使用官方模型；
+    登录 / 退出由 dsh 的账号设置负责，记录存在不等于服务端已验证 token。
   路由名清洗（仅通用库下发）：中文/符号供应商名 → 小写 ASCII 骨架 + 稳定哈希（同名恒同路由，upsert 幂等）
   默认指针兜底：删除/改名被设为默认的模型时改指该路由目录内首个模型（无可指路由则移除条目），不留悬空指针
   dsh 监听该文件（profile HMR），写入后即时生效；凭据文件改动如未生效可重启 dsh
@@ -529,16 +535,24 @@ DSH（DeepSeek Harness）:
   使用统计：<DSH_HOME>/sessions/<项目目录>/<会话目录>/session[.vN].jsonl[.zstd]（同目录多世代取版本最高者；明文 .jsonl 与
     项目目录直放日志的老布局兼容）：
       日志是多帧拼接的 zstd 容器（每次追加写一个新帧），scanZstdFrames 结构扫描帧边界后用 fzstd 逐帧解压；
-      只取 assistant/message 事件（data.usage 的 inputTokens/outputTokens/cacheReadTokens/cacheWriteTokens +
-      data.message.source.{provider,model} 与事件 time），assistant/attempt（失败重试，只有输入无模型）与
-      compaction/summary、会话标题、web search 等辅助请求不计入；断尾/校验失败的帧跳过
+      计费口径对齐 DSH 的 tokenUsage 投影：assistant/message 与 assistant/attempt 的用量都计入
+      （data.usage 的 inputTokens/outputTokens/cacheReadTokens/cacheWriteTokens + 事件 time；
+      attempt 的 usage 在 data.stream 最后一个 usage chunk，模型取最近一条 request/context，没有 model 字段；
+      同一 turn/step 的后续样本替换前一份，attempt stream 出现 finish 或 llm/retry-started 会关闭槽位，
+      避免流式中间样本与最终消息重复计数）；compaction/summary 按其自带 provider/model 与 usage 计入；
+      会话标题、web search 等日志里没有 usage 的辅助请求无法从源日志统计；断尾/校验失败的帧跳过
+      分叉 / 侧边对话 / subagent fork 的子日志会复制父会话历史前缀：按 header.isSeeded 与最后一个
+      data.inherited=true 的 session/end-seed 切点跳过继承前缀，只统计子会话切点后的用量
       口径：输入 = inputTokens + cacheReadTokens + cacheWriteTokens（含缓存），输出 = outputTokens；
       day.inputTokens 含缓存（页面日期筛选直接取该字段），day.models[].inputTokens 为未缓存输入（页面在模型维度
       自行叠加 cacheRead/cacheCreation），summary.inputTokens = 总 - 输出
       缓存：signature = 日志数:总字节:最新 mtime → 本地数据库（dsh_usage_cache_<nativeId>），
       页面保活（isTabVisited + v-show）不重复拉取，点刷新也走签名校验、日志有变化才重新全量解析
       历史落库：每日聚合落 agent_usage_dsh_<nativeId>（与「通用」统计页同源，不另存一份），
-      读取时按「同一天取较大值」合并历史（日志被清理/压缩后历史不缩水），日志全没了则直接回放历史档
+      文档同时保留 sessionDays（会话 → 日期 → 用量）；读取时按会话合并（同一会话/日期取较大值）后重算 days：
+      旧会话日志被清理/压缩后历史不缩水，同一天新增的其它会话也能累加；旧档只有天级 days 时首次迁移用
+      历史日总量减去当前同日总量，余量记入 __legacy__ 合成会话；模型键旧 provider 前缀只在一次性迁移时
+      剥离（modelKeyVersion=2），之后保留真实带 / 的模型名；日志全没了则直接回放历史档
 
 Grok Build（xAI 官方编码 CLI，命令 `grok`）:
   ~/.grok/config.toml（GROK_HOME 优先，默认 ~/.grok）→ smol-toml 读写（解析失败抛错阻断写回；Grok 自身也不覆盖无法解析的配置）

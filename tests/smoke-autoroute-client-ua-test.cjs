@@ -150,6 +150,9 @@ const waitClient = async () => {
     ['pi', 'Pi Agent'],
     ['pi/0.12.3', 'Pi Agent'],
     ['codex_cli_rs/0.50.0', 'Codex'],
+    // DSH（DeepSeek Harness）实际 UA：deepseek-harness/<版本>，带不带注释都应识别
+    ['deepseek-harness/0.0.1', 'DSH'],
+    ['deepseek-harness/0.0.1 (+https://github.com/deepseek-ai)', 'DSH'],
     // 没有 UA：不展示来源
     ['', ''],
   ]

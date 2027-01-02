@@ -135,6 +135,18 @@ const AGENT_USAGE_IDS = ['claude', 'opencode', 'pi', 'codex', 'omp', 'dsh', 'zco
 
 const agentUsageDocId = (agent) => `agent_usage_${agent}_${getNativeId()}`
 
+// 读历史档原始文档：个别 reader 需要文档级元信息（例如 DSH 的 sessionDays / 模型键版本），
+// 不能只拿 days。本地库不可用时返回 null，不回退同步库。
+const readAgentUsageDoc = (agent) => {
+  if (!db.canWriteLocalOnly()) return null
+  try {
+    return db.get(agentUsageDocId(agent)) || null
+  } catch (error) {
+    console.error('[agent usage] 读库失败:', agent, error)
+    return null
+  }
+}
+
 // 单个模型条目的用量总量（与统计页「模型分布」同口径：输入 + 输出 + 缓存读写）。
 // 合并时用它判断同一模型的两份数据哪一份更完整。
 const modelUsageTotal = (m) => (
@@ -481,4 +493,4 @@ const readCommonUsageForTray = (days = 60) => {
   return { days: rows, logos: modelBrands.logosFor(brands) }
 }
 
-module.exports = { localDayKey, emptyContributions, fillEmptyContributions, calculateStats, saveAgentUsage, readAgentUsage, readAgentUsageFromHistory, mergeAgentUsageContributions, readAllAgentUsage, readCommonUsageForTray }
+module.exports = { localDayKey, emptyContributions, fillEmptyContributions, calculateStats, saveAgentUsage, readAgentUsage, readAgentUsageDoc, readAgentUsageFromHistory, mergeAgentUsageContributions, readAllAgentUsage, readCommonUsageForTray, agentUsageDocId }

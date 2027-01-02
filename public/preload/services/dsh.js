@@ -87,6 +87,11 @@ const DEFAULT_OFFICIAL_API_KEY_ENV = 'DEEPSEEK_API_KEY'
 const OFFICIAL_DEFAULT_BASE_URL = 'https://api.deepseek.com/anthropic'
 const DEFAULT_OFFICIAL_CONTEXT_WINDOW = 1000000
 const DEFAULT_OFFICIAL_MAX_TOKENS = 256000
+// DSH 账号登录（deepseek-account 路由）：登录凭据由 dsh-deepseek-account 保存在
+// .credentials.yaml 的 records['deepseek-account-platform/default']，与 API Key 的 refs 分开。
+// Capypara 只读取“是否存有该授权记录”，不读取 / 返回 token，也不代替 dsh 发起登录或校验有效期。
+const DSH_ACCOUNT_ROUTE = 'deepseek-account'
+const DSH_ACCOUNT_CREDENTIAL_KEY = 'deepseek-account-platform/default'
 
 // 与 dsh-llm-deepseek 内置目录一致（config.models 缺省时生效，UI 侧作「内置目录」回显）
 const DSH_DEFAULT_MODELS = [
@@ -238,6 +243,31 @@ const getDshCredential = (name) => {
     return typeof v === 'string' ? v : ''
   } catch {
     return ''
+  }
+}
+
+// 账号登录状态：对齐 dsh DeepSeekAccount.getState 的本地字段判定（status = credential-stored / signed-out）。
+// 记录存在不代表服务端已验证 token；invalid / unknown 交由 UI 提示去 dsh 重新登录或检查凭据文件。
+const getDshAccountLogin = () => {
+  const base = { route: DSH_ACCOUNT_ROUTE, recordKey: DSH_ACCOUNT_CREDENTIAL_KEY }
+  try {
+    const doc = readDshCredentials()
+    const records = doc && doc.records && typeof doc.records === 'object' && !Array.isArray(doc.records)
+      ? doc.records
+      : {}
+    const record = records[DSH_ACCOUNT_CREDENTIAL_KEY]
+    if (!record || typeof record !== 'object') {
+      return { ...base, status: 'signed-out', credentialStored: false }
+    }
+    const payload = record.payload && typeof record.payload === 'object' ? record.payload : null
+    const validGrant = record.kind === 'grant'
+      && !!payload
+      && payload.version === 1
+      && typeof payload.token === 'string' && payload.token.trim() !== ''
+      && typeof payload.issuer === 'string' && payload.issuer.trim() !== ''
+    return { ...base, status: validGrant ? 'credential-stored' : 'invalid', credentialStored: true }
+  } catch {
+    return { ...base, status: 'unknown', credentialStored: false }
   }
 }
 
@@ -827,6 +857,7 @@ const getDshConfig = () => {
     patchExists: patch.exists,
     official,
     officialRoute: OFFICIAL_ROUTE,
+    account: getDshAccountLogin(),
     providers,
     defaultModelEntry: !!entry,
     defaultModel: getDshDefaultModel(),
@@ -863,6 +894,7 @@ const isDshInstalled = () => fs.existsSync(getDshHome())
 const hasDshConfig = () => {
   try {
     const { entries } = loadPatch()
+    if (getDshAccountLogin().status === 'credential-stored') return true
     if (findEntry(entries, OFFICIAL_ENTRY)) return true
     if (findEntry(entries, DEFAULT_MODEL_ENTRY)) return true
     return Object.keys(providersOf((findEntry(entries, PIAI_ENTRY) || {}).config)).length > 0
@@ -881,6 +913,8 @@ module.exports = {
   getDshCredential, setDshCredential, deleteDshCredential,
   // 官方路由
   getDshOfficial, saveDshOfficial, removeDshOfficial,
+  // 账号登录状态（只读）
+  getDshAccountLogin,
   // 第三方供应商
   getDshProviderList, addDshProvider, updateDshProvider, deleteDshProvider,
   upsertDshProvider, providerRouteFor, apiKeyEnvFor, upsertDshModel, dropDshProviderEntry,

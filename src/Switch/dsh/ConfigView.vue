@@ -71,11 +71,27 @@ const warningMsg = ref("");
 const config = ref(null);
 const providers = ref([]);
 const official = ref(null);
+const account = ref(null);
 const defaultKey = ref(null);
 const expandedList = ref([]);
 useFirstProviderExpand(providers, expandedList, (p) => p.route);
 
 const providerOf = (route) => providers.value.find((p) => p.route === route) || null;
+
+const accountLoggedIn = computed(() => account.value?.status === "credential-stored");
+const accountStatusText = computed(() => {
+  const status = account.value?.status;
+  if (status === "credential-stored") return t("dsh.config.accountLoggedIn");
+  if (status === "signed-out") return t("dsh.config.accountSignedOut");
+  if (status === "invalid") return t("dsh.config.accountInvalid");
+  return t("dsh.config.accountUnknown");
+});
+const accountStatusTheme = computed(() => {
+  if (accountLoggedIn.value) return "success";
+  if (account.value?.status === "invalid") return "danger";
+  if (account.value?.status === "unknown") return "warning";
+  return "default";
+});
 
 // 模型行图标：预设未命中时继承所属供应商品牌。DSH 的 Base URL 字段是 baseURL（大写），
 // 官方渠道没有供应商记录，用固定的渠道名 + 实际生效的 Base URL。
@@ -101,6 +117,7 @@ const refresh = () => {
     const cfg = SVC.getDshConfig();
     config.value = cfg;
     official.value = cfg.official;
+    account.value = cfg.account || null;
     providers.value = cfg.providers || [];
     defaultKey.value = cfg.defaultModel || null;
   } catch (e) {
@@ -470,6 +487,20 @@ onMounted(refresh);
     </div>
 
     <template v-if="!loading">
+      <!-- DeepSeek 账号登录（deepseek-account 路由，登录由 dsh 自己管理） -->
+      <div class="dsh-card">
+        <div class="dsh-card-title">
+          <span>{{ t("dsh.config.accountSection") }}</span>
+          <span class="dsh-card-sub">{{ t("dsh.config.accountSubtitle") }}</span>
+          <div class="dsh-card-title-right">
+            <Tag size="small" :theme="accountStatusTheme" variant="light">{{ accountStatusText }}</Tag>
+          </div>
+        </div>
+        <div class="dsh-official-empty">
+          <span>{{ accountLoggedIn ? t("dsh.config.accountLoggedInHint") : t("dsh.config.accountSignedOutHint") }}</span>
+        </div>
+      </div>
+
       <!-- DeepSeek 官方（llm-deepseek 条目） -->
       <div class="dsh-card">
         <div class="dsh-card-title">
@@ -494,7 +525,7 @@ onMounted(refresh);
         </div>
 
         <div v-if="!official" class="dsh-official-empty">
-          <span>{{ t("dsh.config.officialNotConfigured") }}</span>
+          <span>{{ accountLoggedIn ? t("dsh.config.officialNotConfiguredWithAccount") : t("dsh.config.officialNotConfigured") }}</span>
         </div>
         <template v-else>
           <div class="dsh-details">
@@ -504,7 +535,7 @@ onMounted(refresh);
             </div>
             <div class="dsh-detail-item">
               <span class="dsh-detail-label">API Key</span>
-              <span class="dsh-detail-value mono">{{ official.apiKey ? t("dsh.config.configuredInCredentials") : t("dsh.config.unconfigured") }}</span>
+              <span class="dsh-detail-value mono">{{ official.apiKey ? t("dsh.config.configuredInCredentials") : (accountLoggedIn ? t("dsh.config.officialApiKeyOptional") : t("dsh.config.unconfigured")) }}</span>
             </div>
             <div class="dsh-detail-item">
               <span class="dsh-detail-label">Base URL</span>
