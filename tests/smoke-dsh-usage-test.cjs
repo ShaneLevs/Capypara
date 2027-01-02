@@ -416,6 +416,7 @@ rmSessions()
 // ==================== 13. 旧历史迁移后同一天继续累加新会话 ====================
 console.log('13. 旧历史迁移后新增会话增量')
 rmLogs()
+const LEGACY_T = Date.parse('2026-02-01T11:00:00Z')
 savedDocs.set(HISTORY_DOC, {
   _id: HISTORY_DOC,
   days: {
@@ -424,10 +425,11 @@ savedDocs.set(HISTORY_DOC, {
       models: { 'deepseek-official/deepseek-flash': { inputTokens: 100, outputTokens: 60, cacheReadTokens: 800, cacheCreationTokens: 0 } },
     },
   },
-  updatedAt: Date.now(),
+  // 旧档保存时间早于下面新会话的事件时间：新会话不应被当成旧档已计入的用量扣掉
+  updatedAt: LEGACY_T,
 })
 result = dshUsage.readDshUsage(true)
-eq(result.summary.totalTokens, 2000, '旧历史回放并完成会话化迁移')
+eq(result.summary.totalTokens, 2000, '旧历史回放（无日志时只读回放）')
 {
   const t = Date.parse('2026-02-01T12:00:00Z')
   writeLog('proj-after-legacy/session-after-legacy', 'session.v4.jsonl', [plainLog([
@@ -437,6 +439,133 @@ eq(result.summary.totalTokens, 2000, '旧历史回放并完成会话化迁移')
   result = dshUsage.readDshUsage(true)
   eq(result.summary.totalTokens, 2015, '迁移后同一天新增会话的 15 不丢')
   ok(!!result.contributions.find((d) => d.date === '2026-02-01')?.models['new-model'], '新增会话模型并入当天模型分布')
+}
+
+// ==================== 14. 快速历史路径不能在没有日志时迁移旧档 ====================
+console.log('14. 快速历史路径只读，不与全量重算叠加')
+rmSessions()
+{
+  const t = Date.parse('2026-02-02T12:00:00Z')
+  savedDocs.set(HISTORY_DOC, {
+    _id: HISTORY_DOC,
+    days: {
+      '2026-02-02': {
+        tokens: 1000, inputTokens: 900, outputTokens: 100,
+        models: { 'deepseek-flash': { inputTokens: 100, outputTokens: 100, cacheReadTokens: 800, cacheCreationTokens: 0 } },
+      },
+    },
+    updatedAt: t - 60000,
+  })
+  const quick = dshUsage.readDshUsageFromHistory()
+  eq(quick.summary.totalTokens, 1000, '快速历史路径回放旧档')
+  ok(!savedDocs.get(HISTORY_DOC).sessionDays, '快速历史路径不把旧档迁移成 sessionDays')
+  writeLog('proj-quick/session-quick', 'session.v4.jsonl', [plainLog([
+    sessionHeader('session-quick', t),
+    assistantMessage(2, t + 1000, usageOf(80, 20), 'deepseek-flash'),
+  ])])
+  result = dshUsage.readDshUsage(true)
+  eq(result.summary.totalTokens, 1100, '快速路径之后全量重算：历史 1000 + 新会话 100，不翻倍')
+  ok(!!savedDocs.get(HISTORY_DOC).sessionDays['session-quick'], '全量重算后历史档按会话保存')
+}
+
+// ==================== 15. 旧版 fork 重复计数的旧档迁移后不再保留多计 ====================
+console.log('15. 旧版 fork 重复计数的历史迁移')
+rmSessions()
+{
+  const t = Date.parse('2026-02-03T10:00:00Z')
+  const m1 = assistantMessage(2, t + 1000, usageOf(80, 20), 'deepseek-flash', 1, 1) // 100
+  const m2 = assistantMessage(3, t + 2000, usageOf(160, 40), 'deepseek-flash', 1, 2) // 200
+  const own = assistantMessage(4, t + 3000, usageOf(40, 10), 'deepseek-flash', 2, 1) // 50
+  // parent 300；child 继承 300 + 自己 50 = 350；grandchild 继承 parent+child = 350
+  // 旧版把三份都算上 = 1000；新版按继承切点去重后 = 350
+  writeLog('proj-fork-old/session-parent', 'session.v4.jsonl', [plainLog([
+    sessionHeader('session-parent', t), m1, m2,
+  ])])
+  writeLog('proj-fork-old/session-child', 'session.v4.jsonl', [plainLog([
+    sessionHeader('session-child', t + 500, { isSeeded: true }),
+    m1, m2,
+    { type: 'session/end-seed', seq: 5, time: t + 2500, data: { inherited: true } },
+    own,
+  ])])
+  writeLog('proj-fork-old/session-grandchild', 'session.v4.jsonl', [plainLog([
+    sessionHeader('session-grandchild', t + 600, { isSeeded: true }),
+    m1, m2, own,
+    { type: 'session/end-seed', seq: 5, time: t + 3500, data: { inherited: true } },
+  ])])
+  savedDocs.set(HISTORY_DOC, {
+    _id: HISTORY_DOC,
+    days: {
+      '2026-02-03': {
+        tokens: 1000, inputTokens: 900, outputTokens: 100,
+        models: { 'deepseek-flash': { inputTokens: 280, outputTokens: 70, cacheReadTokens: 650, cacheCreationTokens: 0 } },
+      },
+    },
+    updatedAt: t + 10000,
+  })
+  result = dshUsage.readDshUsage(true)
+  eq(result.summary.totalTokens, 350, '旧档里 fork 重复的 650 被扣掉，只保留真实 350')
+  eq(result.summary.messageCount, 3, '三条真实 assistant/message')
+  eq(result.summary.sessionCount, 2, '整份继承的 grandchild 不虚增会话数')
+  ok(!savedDocs.get(HISTORY_DOC).sessionDays['__legacy__'], '没有把旧版多计当成 __legacy__ 历史')
+}
+
+// ==================== 16. 已按 e6e3239 错误迁移的 sessionDays 再修正 ====================
+console.log('16. 修复 e6e3239 留下的膨胀 __legacy__')
+rmSessions()
+{
+  const t = Date.parse('2026-02-04T10:00:00Z')
+  const m1 = assistantMessage(2, t + 1000, usageOf(80, 20), 'deepseek-flash', 1, 1) // 100
+  const m2 = assistantMessage(3, t + 2000, usageOf(160, 40), 'deepseek-flash', 1, 2) // 200
+  const own = assistantMessage(4, t +3000, usageOf(40, 10), 'deepseek-flash', 2, 1) // 50
+  writeLog('proj-repair/session-parent', 'session.v4.jsonl', [plainLog([
+    sessionHeader('session-parent', t), m1, m2,
+  ])])
+  writeLog('proj-repair/session-child', 'session.v4.jsonl', [plainLog([
+    sessionHeader('session-child', t + 500, { isSeeded: true }),
+    m1, m2,
+    { type: 'session/end-seed', seq: 5, time: t + 2500, data: { inherited: true } },
+    own,
+  ])])
+  // 先按当前逻辑生成正确的 sessionDays（350），再篡改成 e6e3239 迁移后的样子：
+  // 旧版口径当日 650 - 新口径 350 = 300，且没有 historyVersion
+  result = dshUsage.readDshUsage(true)
+  eq(result.summary.totalTokens, 350, '修复前正确值为 350')
+  const flawed = JSON.parse(JSON.stringify(savedDocs.get(HISTORY_DOC)))
+  flawed.sessionDays.__legacy__ = {
+    '2026-02-04': {
+      tokens: 300, inputTokens: 240, outputTokens: 60,
+      models: { 'deepseek-flash': { inputTokens: 240, outputTokens: 60, cacheReadTokens: 0, cacheCreationTokens: 0 } },
+    },
+  }
+  flawed.days['2026-02-04'].tokens = 650
+  flawed.days['2026-02-04'].outputTokens = 130
+  flawed.days['2026-02-04'].inputTokens = 520
+  flawed.days['2026-02-04'].models['deepseek-flash'] = { inputTokens: 520, outputTokens: 130, cacheReadTokens: 0, cacheCreationTokens: 0 }
+  flawed.updatedAt = t + 5000
+  delete flawed.historyVersion
+  delete flawed.legacyUpdatedAt
+  savedDocs.set(HISTORY_DOC, flawed)
+  result = dshUsage.readDshUsage(true)
+  eq(result.summary.totalTokens, 350, '膨胀的 __legacy__ 300 被修正掉，总量回到 350')
+  ok(!savedDocs.get(HISTORY_DOC).sessionDays['__legacy__'], '修复后删除空的 __legacy__')
+}
+
+// ==================== 17. 旧缓存版本失效 ====================
+console.log('17. 旧缓存版本失效')
+rmSessions()
+{
+  const t = Date.parse('2026-02-05T10:00:00Z')
+  writeLog('proj-cache/session-cache', 'session.v4.jsonl', [plainLog([
+    sessionHeader('session-cache', t),
+    assistantMessage(2, t + 1000, usageOf(30, 20), 'deepseek-flash'),
+  ])])
+  dshUsage.readDshUsage(true)
+  const cacheId = 'dsh_usage_cache_test-native'
+  const cached = savedDocs.get(cacheId)
+  ok(!!cached && cached.version === 2, '新缓存带版本号')
+  savedDocs.set(cacheId, { ...cached, version: undefined, stats: { ...cached.stats, summary: { totalTokens: 999999 } } })
+  result = dshUsage.readDshUsage()
+  eq(result.summary.totalTokens, 50, '无版本号的旧缓存被忽略并重新统计')
 }
 
 console.log(`\n结果: ${passed} 通过, ${failed} 失败`)

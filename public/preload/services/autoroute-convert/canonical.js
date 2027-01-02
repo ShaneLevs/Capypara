@@ -543,7 +543,19 @@ const stopFromAnthropicReason = (r) => {
 // 要么被重复加一次缓存（Anthropic 上游 → Chat 入站），要么整段缓存丢失
 // （Chat 上游 → Anthropic 入站），下游 agent（Pi / Codex）记到 input=6、cacheRead=10554 这种
 // cached 大于 input 的非法值，统计自然对不上。
-const normalizeUsage = (u = {}) => {
+// autoroute 传入的是入站路径协议简称（anthropic / chat / responses），
+// 也兼容 canonical 协议全名（anthropic-messages / openai-completions / openai-responses）。
+const protocolKeyOf = (protocol) => (
+  protocol === "anthropic"
+    ? "anthropic-messages"
+    : protocol === "chat"
+      ? "openai-completions"
+      : protocol === "responses"
+        ? "openai-responses"
+        : protocol
+);
+
+const normalizeUsage = (u = {}, protocol) => {
   const rawInput = Number(u.inputTokens || u.input_tokens || u.prompt_tokens) || 0;
   const outputTokens = Number(u.outputTokens || u.output_tokens || u.completion_tokens) || 0;
   const detailsCached =
@@ -554,10 +566,17 @@ const normalizeUsage = (u = {}) => {
         u.prompt_cache_hit_tokens,
     ) || 0;
   const explicitRead = Number(u.cacheReadTokens || u.cache_read_input_tokens) || 0;
-  const cacheReadTokens = explicitRead || detailsCached;
+  const protocolKey = protocolKeyOf(protocol);
+  const isAnthropic = protocolKey === "anthropic-messages";
+  // 传了协议时按协议族判定；没传时保留旧的字段启发式（显式 cache_read 优先）。
+  const cacheReadTokens = protocol
+    ? (isAnthropic ? (explicitRead || detailsCached) : (detailsCached || explicitRead))
+    : (explicitRead || detailsCached);
   const cacheWriteTokens = Number(u.cacheWriteTokens || u.cache_creation_input_tokens) || 0;
   // cached 只出现在 *_details 里 = 已包含在 input 总数中；显式 cache_read 字段 = 未包含
-  const inputIncludesCache = explicitRead === 0 && detailsCached > 0;
+  const inputIncludesCache = protocol
+    ? !isAnthropic
+    : explicitRead === 0 && detailsCached > 0;
   return {
     inputTokens: inputIncludesCache ? Math.max(0, rawInput - cacheReadTokens - cacheWriteTokens) : rawInput,
     outputTokens,
@@ -574,6 +593,9 @@ const totalInputTokens = (usage) =>
 // 供同协议直通流式路径旁路采集统计用：不解析事件结构，只正则抓已知 usage key；
 // key 带引号边界，不会把 cache_read_input_tokens 误配成 input_tokens。
 // 语义归一与 normalizeUsage 完全一致：只扫到 *_details.cached_tokens 时 input 已含缓存，要减回去。
+// protocol 是直通上游协议（与入站协议相同）：OpenAI Chat / Responses 的 input/prompt 总数已含缓存，
+// 即使响应里同时出现 Anthropic 风格的 cache_read_input_tokens，也不能把它再当成未缓存输入加一次；
+// Anthropic Messages 的 input_tokens 不含缓存，才按「不扣减」处理。不传 protocol 时保留旧的字段启发式。
 const USAGE_SCAN_KEYS = {
   inputTokens: ["input_tokens", "prompt_tokens"],
   outputTokens: ["output_tokens", "completion_tokens"],
@@ -582,7 +604,7 @@ const USAGE_SCAN_KEYS = {
   detailsCached: ["cached_tokens", "prompt_cache_hit_tokens"],
   cacheWriteTokens: ["cache_creation_input_tokens"],
 };
-const scanUsageFromText = (text) => {
+const scanUsageFromText = (text, protocol) => {
   const scanned = {};
   if (!text) return normalizeUsage({});
   for (const [field, keys] of Object.entries(USAGE_SCAN_KEYS)) {
@@ -597,8 +619,14 @@ const scanUsageFromText = (text) => {
     }
   }
   const cacheWrite = scanned.cacheWriteTokens;
-  const cacheRead = scanned.explicitRead || scanned.detailsCached;
-  const inputIncludesCache = scanned.explicitRead === 0 && scanned.detailsCached > 0;
+  const protocolKey = protocolKeyOf(protocol);
+  const isAnthropic = protocolKey === "anthropic-messages";
+  const cacheRead = protocol
+    ? (isAnthropic ? (scanned.explicitRead || scanned.detailsCached) : (scanned.detailsCached || scanned.explicitRead))
+    : (scanned.explicitRead || scanned.detailsCached);
+  const inputIncludesCache = protocol
+    ? !isAnthropic
+    : scanned.explicitRead === 0 && scanned.detailsCached > 0;
   return {
     inputTokens: inputIncludesCache
       ? Math.max(0, scanned.inputTokens - cacheRead - cacheWrite)

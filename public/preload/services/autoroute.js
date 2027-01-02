@@ -1408,7 +1408,7 @@ const handleRequest = async (req, res) => {
             try {
               outputProbe.push(text);
               pending += text;
-              const found = scanUsageFromText(pending);
+              const found = scanUsageFromText(pending, sourceProtocol);
               for (const k of Object.keys(usage)) if (found[k] > usage[k]) usage[k] = found[k];
               if (pending.length > 8192) pending = pending.slice(-2048); // 只留尾部，防数字被分片切开漏匹配；不截断长流内存
             } catch (e) {
@@ -1484,7 +1484,7 @@ const handleRequest = async (req, res) => {
           model: model.id,
           status,
           passthrough: true,
-          usage: scanUsageFromText(text),
+          usage: scanUsageFromText(text, sourceProtocol),
           ...(status >= 400 ? { error: extractUpstreamErrorMessage(text, status) } : {}),
         });
         if (canWrite(res)) {

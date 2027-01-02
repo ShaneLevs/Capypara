@@ -226,7 +226,7 @@ const chatTarget = {
       reasoning,
       toolCalls,
       stopReason: stopFromFinishReason(choice.finish_reason),
-      usage: normalizeUsage(body.usage),
+      usage: normalizeUsage(body.usage, "openai-completions"),
     };
   },
 
@@ -247,7 +247,7 @@ const chatTarget = {
         yield { type: "start", model: chunk.model || "" };
       }
       if (chunk.usage && (!chunk.choices || !chunk.choices.length)) {
-        usage = normalizeUsage(chunk.usage);
+        usage = normalizeUsage(chunk.usage, "openai-completions");
         continue;
       }
       const choice = chunk.choices && chunk.choices[0];
@@ -269,7 +269,7 @@ const chatTarget = {
         }
       }
       if (choice.finish_reason) finish = stopFromFinishReason(choice.finish_reason);
-      if (chunk.usage) usage = normalizeUsage(chunk.usage);
+      if (chunk.usage) usage = normalizeUsage(chunk.usage, "openai-completions");
     }
     yield { type: "end", stopReason: finish || (sawTool ? "tool" : "stop"), usage };
   },
@@ -364,7 +364,7 @@ const anthropicTarget = {
       reasoning,
       toolCalls,
       stopReason: stopFromAnthropicReason(body.stop_reason),
-      usage: normalizeUsage(body.usage),
+      usage: normalizeUsage(body.usage, "anthropic-messages"),
     };
   },
 
@@ -431,7 +431,7 @@ const anthropicTarget = {
         }
       } else if (evt.type === "message_stop") {
         if (toolWaiting) yield { type: "tool_wait", active: false };
-        yield { type: "end", stopReason: finish || (sawTool ? "tool" : "stop"), usage: normalizeUsage(usage) };
+        yield { type: "end", stopReason: finish || (sawTool ? "tool" : "stop"), usage: normalizeUsage(usage, "anthropic-messages") };
         return;
       } else if (evt.type === "error") {
         yield { type: "error", message: (evt.error && evt.error.message) || "Upstream returned an error" };
@@ -439,7 +439,7 @@ const anthropicTarget = {
       }
       // ping / 其它事件忽略
     }
-    if (started) yield { type: "end", stopReason: finish || (sawTool ? "tool" : "stop"), usage: normalizeUsage(usage) };
+    if (started) yield { type: "end", stopReason: finish || (sawTool ? "tool" : "stop"), usage: normalizeUsage(usage, "anthropic-messages") };
   },
 };
 
@@ -528,7 +528,7 @@ const responsesTarget = {
       reasoning,
       toolCalls,
       stopReason: body.status === "incomplete" ? "length" : toolCalls.length ? "tool" : "stop",
-      usage: normalizeUsage(body.usage),
+      usage: normalizeUsage(body.usage, "openai-responses"),
     };
   },
 
@@ -587,7 +587,7 @@ const responsesTarget = {
       } else if (type === "response.completed" || type === "response.incomplete") {
         if (toolWaiting) yield* setToolWait(false);
         const resp = payload.response || {};
-        yield { type: "end", stopReason: type === "response.incomplete" ? "length" : sawTool ? "tool" : "stop", usage: normalizeUsage(resp.usage) };
+        yield { type: "end", stopReason: type === "response.incomplete" ? "length" : sawTool ? "tool" : "stop", usage: normalizeUsage(resp.usage, "openai-responses") };
         finished = true;
         return;
       } else if (type === "response.failed" || type === "error") {

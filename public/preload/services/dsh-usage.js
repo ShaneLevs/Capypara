@@ -25,7 +25,12 @@ const usage = require('./usage')
 // 历史落库：每日聚合落 agent_usage_dsh_<nativeId>（与「通用」统计页同源，不另存一份），
 //   文档内同时保留 sessionDays（会话 → 日期 → 用量）；读取时按会话合并再重算 days：
 //   旧会话日志被清理后历史不缩水，同一天新增的其它会话也能累加；日志全没了就直接回放历史。
-// 计费口径对齐 DSH 的 tokenUsage 投影：assistant/message 与 assistant/attempt 的用量都计入。
+//   旧档（只有天级 days）首次迁移时，用「旧版口径截至旧档 updatedAt 的用量」还原旧档当时
+//   已计入的部分，只把差额记入 __legacy__；快速历史路径（readDshUsageFromHistory）只读，
+//   不迁移旧档，避免旧档当日总量被当成 __legacy__ 后再与全量重算叠加。
+// assistant/message 与 assistant/attempt 的取数 / 槽位语义对齐 DSH 的 tokenUsage 投影
+// （只认这两类事件；但全局统计还额外计入 compaction/summary，并跳过 fork 继承前缀，
+// 官方 tokenUsage 既不跳过继承前缀也不计 compaction，不能直接照搬它的全局总量）。
 // attempt 通常没有 data.usage，用量在 stream 最后一个 usage chunk；模型取最近一条 request/context。
 // 同一 turn/step 的后续样本替换前一份（attempt stream 已结束 / 出现 retry-started 则关闭槽位），
 // 避免流式中间样本与最终消息重复计数。compaction/summary 是真实计费的摘要请求，按它自带的
@@ -215,12 +220,15 @@ const eventUsage = (event) => {
 
 const modelName = (v) => String(v || '').trim() || 'unknown'
 
-const recordFromUsage = (sessionId, model, timeMs, u) => {
+const recordFromUsage = (sessionId, model, timeMs, u, options = {}) => {
   const input = toNumber(u.inputTokens)
   const output = toNumber(u.outputTokens)
   const cacheRead = toNumber(u.cacheReadTokens)
   const cacheWrite = toNumber(u.cacheWriteTokens)
-  const total = toNumber(u.totalTokens) || input + output + cacheRead + cacheWrite
+  const bucketTotal = input + output + cacheRead + cacheWrite
+  // 新口径按四桶求和（与 DSH 官方 tokenUsage 及 models 明细保持可加性）；
+  // 只有迁移旧档时还原旧版口径才沿用旧版的 totalTokens 优先。
+  const total = options.legacyTotal ? (toNumber(u.totalTokens) || bucketTotal) : bucketTotal
   return {
     sessionId,
     model,
@@ -236,6 +244,10 @@ const recordFromUsage = (sessionId, model, timeMs, u) => {
 
 const collectRecords = () => {
   const usageRecords = []
+  // 旧版（e6e3239 之前）只统计 assistant/message 的 data.usage，且不跳过 fork 继承前缀。
+  // 迁移旧历史档时用它还原「旧版当时已计入的当日用量」，避免把旧版重复计数的差额当成
+  // 历史保留下来（否则今天会从 2.31 亿「迁移」成 2.31 亿而不是回到 1.81 亿）。
+  const rawMessageRecords = []
   const sessionMap = new Map()
   let messageCount = 0
   const logs = listSessionLogs()
@@ -245,7 +257,6 @@ const collectRecords = () => {
     let sessionId = fallbackId
     let sessionCwd = log.projectDir
     let sessionCreatedAt = ''
-    let sawSessionHeader = false
     let logRecords = []
     let logMessageCount = 0
     // 同一 turn/step 的最近一份用量样本；后续样本替换它，避免重复计数（对齐 DSH tokenUsage 投影）
@@ -271,7 +282,6 @@ const collectRecords = () => {
         const event = parseEvent(line)
         if (!event) return
         if (event.type === 'session') {
-          sawSessionHeader = true
           if (typeof event.id === 'string' && event.id) sessionId = event.id
           if (typeof event.cwd === 'string' && event.cwd) sessionCwd = event.cwd
           if (typeof event.createdAt === 'number') sessionCreatedAt = new Date(event.createdAt).toISOString()
@@ -305,6 +315,12 @@ const collectRecords = () => {
         if (!u) return
         const d = event.data && typeof event.data === 'object' ? event.data : {}
         const source = (d.message && d.message.source) || {}
+        const legacyUsage = d.usage && typeof d.usage === 'object' ? d.usage : null
+        if (event.type === 'assistant/message' && legacyUsage) {
+          rawMessageRecords.push(
+            recordFromUsage(sessionId, modelName(source.model || 'unknown'), toNumber(event.time), legacyUsage, { legacyTotal: true }),
+          )
+        }
         // 模型名只取 model（不带 provider 前缀，同 ZCode 统计口径）；同名模型跨路由用量合并展示
         const model = modelName(source.model || currentRoute.model)
         const record = recordFromUsage(sessionId, model, toNumber(event.time), u)
@@ -328,7 +344,8 @@ const collectRecords = () => {
     }
     commitPending()
 
-    if (logRecords.length > 0 || sawSessionHeader) {
+    // 只统计有自有（非继承）用量的会话：整份 fork 拷贝的种子日志不应虚增会话数
+    if (logRecords.length > 0) {
       let s = sessionMap.get(sessionId)
       if (!s) {
         s = {
@@ -357,7 +374,7 @@ const collectRecords = () => {
     }
   }
 
-  return { usageRecords, messageRecords: usageRecords, messageCount, sessionMap }
+  return { usageRecords, messageRecords: usageRecords, rawMessageRecords, messageCount, sessionMap }
 }
 
 const emptyResult = () => {
@@ -421,13 +438,18 @@ const aggregate = (contributions, messageCount, sessionCount, avgTokensPerSessio
 // 文档另存 sessionDays（sessionId → 日期 → 用量）：
 //   - 同一天旧会话被删、新会话仍在时，历史会话与当前会话各自保留、按会话合并后重算 days；
 //     旧的「整天取较大值」会把同一天新会话的增量吞掉。
-//   - 旧文档没有 sessionDays：先按旧逻辑把历史日总量减去当前已解析的同日总量，余量记入
-//     __legacy__ 合成会话，首次迁移不重复也不丢历史；之后按会话增量累计。
+//   - 旧文档没有 sessionDays：用旧版口径（只算 assistant/message 的 data.usage，且不跳过
+//     fork 继承前缀）还原旧档 updatedAt 时已经计入的当日用量，只把旧档比它多出来的部分记入
+//     __legacy__ 合成会话；不能拿新口径当日总量去减，否则旧版 fork 重复计数会被当成历史保留。
 // 旧版落库的 models 键带 provider 前缀（路由/model）：只在一次性迁移时剥前缀并把
 // modelKeyVersion 写为 2，之后不再按 / 猜模型名（真实模型 ID 也可能带 /）。
 // 注：readAllAgentUsage 只消费 tokens / outputTokens / models，本页写回的 day.inputTokens（含缓存）
 // 不会被它当成未缓存输入再叠加一次缓存。
 const HISTORY_MODEL_KEY_VERSION = 2
+// 历史档结构版本：3 起旧档迁移按「旧版当时已计入的当日用量」计算 __legacy__ 差额。
+// e6e3239 的 2 用新口径（跳过 fork 继承前缀）的当日总量去减旧档，会把旧版重复计数
+// 当成「日志已清理的历史」永久保留下来，所以需要再迁移一次。
+const HISTORY_VERSION = 3
 const LEGACY_SESSION_ID = '__legacy__'
 
 const stripProviderPrefix = (models) => {
@@ -526,6 +548,20 @@ const subtractDay = (legacy, current) => {
   }
   return { tokens, outputTokens, inputTokens: tokens - outputTokens, models }
 }
+const addDays = (a, b) => {
+  const tokens = toNumber(a && a.tokens) + toNumber(b && b.tokens)
+  const outputTokens = toNumber(a && a.outputTokens) + toNumber(b && b.outputTokens)
+  const models = cloneModels(a && a.models)
+  for (const [name, m] of Object.entries((b && b.models) || {})) {
+    if (!models[name]) models[name] = { inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheCreationTokens: 0 }
+    const target = models[name]
+    target.inputTokens += toNumber(m && m.inputTokens)
+    target.outputTokens += toNumber(m && m.outputTokens)
+    target.cacheReadTokens += toNumber(m && m.cacheReadTokens)
+    target.cacheCreationTokens += toNumber(m && m.cacheCreationTokens)
+  }
+  return { tokens, outputTokens, inputTokens: tokens - outputTokens, models }
+}
 const cloneSessions = (sessions) => {
   const next = {}
   for (const [sid, byDate] of Object.entries(sessions || {})) {
@@ -582,22 +618,54 @@ const readHistoryDoc = () => {
     return null
   }
 }
-const mergeHistory = (currentSessionDays) => {
+// 旧版在某个时间点之前已经计入的用量（旧版口径：所有 assistant/message 的 data.usage，
+// 不跳过 fork 继承前缀）。只统计 timestamp <= referenceTime 的事件；referenceTime 取旧档
+// 的 updatedAt，因此旧档保存之后才产生的日志不会被当成「旧档已计入」而扣掉。
+const sessionDaysUpTo = (records, referenceTime) => {
+  if (!(referenceTime > 0)) return {}
+  return deriveDays(buildSessionDays((records || []).filter((rec) => toNumber(rec.timestamp) <= referenceTime)))
+}
+// e6e3239 写出的 sessionDays 没有 historyVersion：它把旧档日总量减去新口径当日总量，
+// 差额塞进 __legacy__。这里用旧版口径重新还原：旧档日总量 = __legacy__ + 新口径截至
+// 迁移时的当日用量；再减去旧版口径截至同一时刻的当日用量，剩余才是真正被清理的历史。
+const repairLegacySessions = (sessions, { usageRecords, rawMessageRecords, referenceTime }) => {
+  const legacy = sessions[LEGACY_SESSION_ID]
+  if (!legacy) return
+  const uniqueUpTo = sessionDaysUpTo(usageRecords, referenceTime)
+  const rawOldUpTo = sessionDaysUpTo(rawMessageRecords, referenceTime)
+  for (const date of Object.keys(legacy)) {
+    const oldDocDay = addDays(legacy[date], uniqueUpTo[date])
+    const extra = subtractDay(oldDocDay, rawOldUpTo[date])
+    if ((extra.tokens || 0) > 0) legacy[date] = extra
+    else delete legacy[date]
+  }
+  if (Object.keys(legacy).length === 0) delete sessions[LEGACY_SESSION_ID]
+}
+const mergeHistory = (currentSessionDays, options = {}) => {
+  const { usageRecords = [], rawMessageRecords = [] } = options
   const doc = readHistoryDoc()
-  let sessions = hasStoredSessions(doc) ? cloneSessions(doc.sessionDays) : {}
-  // 旧档只有天级 days：减法保留历史里比当前源日志多出来的部分；当前会话逐条并入
-  if (doc && !hasStoredSessions(doc)) {
+  const hasSessions = hasStoredSessions(doc)
+  let sessions = hasSessions ? cloneSessions(doc.sessionDays) : {}
+  let legacyUpdatedAt = hasSessions ? toNumber(doc.legacyUpdatedAt) : 0
+  // 旧档只有天级 days：用旧版口径（而不是新口径）计算旧档保存时已经计入的当日用量，
+  // 只把「旧档比旧版当时能算出的更多」的部分当历史保留；当前会话逐条并入。
+  if (doc && !hasSessions) {
     const legacyDays = doc.modelKeyVersion === HISTORY_MODEL_KEY_VERSION
       ? (doc.days || {})
       : normalizeLegacyDays(doc.days)
-    const currentDays = deriveDays(currentSessionDays)
+    const oldUpdatedAt = toNumber(doc.updatedAt)
+    const rawOldDays = sessionDaysUpTo(rawMessageRecords, oldUpdatedAt)
     for (const [date, legacyDay] of Object.entries(legacyDays)) {
-      const delta = subtractDay(legacyDay, currentDays[date])
-      // 与旧版「整天取较大值」一致：只有历史日总量更大时才保留差额，避免模型明细与日总量错位
+      const delta = subtractDay(legacyDay, rawOldDays[date])
       if ((delta.tokens || 0) <= 0) continue
       if (!sessions[LEGACY_SESSION_ID]) sessions[LEGACY_SESSION_ID] = {}
       sessions[LEGACY_SESSION_ID][date] = delta
     }
+    legacyUpdatedAt = oldUpdatedAt
+  } else if (doc && hasSessions && doc.historyVersion !== HISTORY_VERSION) {
+    const referenceTime = legacyUpdatedAt || toNumber(doc.updatedAt)
+    repairLegacySessions(sessions, { usageRecords, rawMessageRecords, referenceTime })
+    legacyUpdatedAt = referenceTime
   }
   for (const [sid, byDate] of Object.entries(currentSessionDays || {})) {
     if (!sessions[sid]) sessions[sid] = {}
@@ -606,7 +674,7 @@ const mergeHistory = (currentSessionDays) => {
     }
   }
   sessions = pruneSessions(sessions)
-  return { doc, sessions, days: deriveDays(sessions) }
+  return { doc, sessions, days: deriveDays(sessions), legacyUpdatedAt }
 }
 const contributionsFromDays = (days) => usage.fillEmptyContributions(
   Object.keys(days).sort().map((date) => ({
@@ -616,7 +684,7 @@ const contributionsFromDays = (days) => usage.fillEmptyContributions(
     models: days[date].models || {},
   })),
 )
-const saveHistory = (doc, sessions, days) => {
+const saveHistory = (doc, sessions, days, legacyUpdatedAt) => {
   if (!db.canWriteLocalOnly()) return false
   if (Object.keys(days).length === 0) return false
   try {
@@ -630,8 +698,10 @@ const saveHistory = (doc, sessions, days) => {
       days,
       sessionDays: sessions,
       modelKeyVersion: HISTORY_MODEL_KEY_VERSION,
+      historyVersion: HISTORY_VERSION,
       updatedAt: Date.now(),
     }
+    if (legacyUpdatedAt > 0) payload.legacyUpdatedAt = legacyUpdatedAt
     db.put(payload)
     return true
   } catch (e) {
@@ -642,14 +712,11 @@ const saveHistory = (doc, sessions, days) => {
 
 // 会话日志全没了（被清理 / 换机）：直接回放历史档，避免历史归零；无历史返回 null
 const statsFromHistory = () => {
-  const { doc, sessions, days } = mergeHistory({})
+  const { days } = mergeHistory({}, {})
   if (Object.keys(days).length === 0) return null
-  const result = aggregate(contributionsFromDays(days), 0, 0, 0)
-  // 旧档首次回放时顺便落成新结构（sessionDays + 模型键版本），后续不再反复迁移
-  if (doc && (doc.modelKeyVersion !== HISTORY_MODEL_KEY_VERSION || !hasStoredSessions(doc))) {
-    saveHistory(doc, sessions, days)
-  }
-  return result
+  // 快速路径只读：不能在没有解析当前会话日志的情况下把旧档迁移成 sessionDays，
+  // 否则旧档的当日总量会被当成 __legacy__，随后全量重算再叠加一遍当前会话（翻倍）。
+  return aggregate(contributionsFromDays(days), 0, 0, 0)
 }
 
 // 快速路径（统计页进页面先用）：纯读落库历史重建统计，不解析会话日志；无历史返回 null
@@ -663,9 +730,12 @@ const readDshUsageFromHistory = () => {
 }
 
 const buildStats = () => {
-  const { usageRecords, messageCount, sessionMap } = collectRecords()
+  const { usageRecords, rawMessageRecords, messageCount, sessionMap } = collectRecords()
   const stats = usage.calculateStats(usageRecords, sessionMap)
-  const { doc, sessions, days } = mergeHistory(buildSessionDays(usageRecords))
+  const { doc, sessions, days, legacyUpdatedAt } = mergeHistory(buildSessionDays(usageRecords), {
+    usageRecords,
+    rawMessageRecords,
+  })
   const contributions = contributionsFromDays(days)
   const result = aggregate(
     contributions,
@@ -674,7 +744,7 @@ const buildStats = () => {
     stats.avgTokensPerSession,
   )
   // 落库（「通用」统计页数据源 + 本页历史档）：无用量时不写，避免清空历史
-  saveHistory(doc, sessions, days)
+  saveHistory(doc, sessions, days, legacyUpdatedAt)
   return result
 }
 
@@ -682,13 +752,15 @@ const buildStats = () => {
 // 会话文件可能累计到很大，按「文件数 + 总字节 + 最新 mtime」做签名，命中即跳过解压；
 // 文档按机器隔离（同 usage_cache / heatmap 先例）。无 uTools 环境（单测）时自动跳过。
 const cacheDocId = () => `dsh_usage_cache_${db.getNativeId()}`
+// 缓存结构版本：统计口径/历史迁移变化后旧缓存必须失效，否则日志签名未变时会一直回放旧数字。
+const CACHE_VERSION = 2
 
 const getCache = () => {
   // 缓存只允许本地库；本地库不可用时直接按未命中处理（不向同步库读旧缓存）
   if (!db.canWriteLocalOnly()) return null
   try {
     const doc = db.get(cacheDocId())
-    return doc && doc.stats ? doc : null
+    return doc && doc.stats && doc.version === CACHE_VERSION ? doc : null
   } catch {
     return null
   }
@@ -700,7 +772,7 @@ const saveCache = (signature, stats) => {
   if (!db.canWriteLocalOnly()) return
   try {
     const docId = cacheDocId()
-    const doc = { _id: docId, signature, stats, updatedAt: Date.now() }
+    const doc = { _id: docId, version: CACHE_VERSION, signature, stats, updatedAt: Date.now() }
     const existing = db.get(docId)
     if (existing) doc._rev = existing._rev
     db.put(doc)
