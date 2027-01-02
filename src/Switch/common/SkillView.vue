@@ -144,7 +144,7 @@ const categoryOptions = computed(() =>
   }))
 );
 
-const categoryTagProps = { maxWidth: 120 };
+const categoryTagProps = { maxWidth: 76 };
 
 const categoryFailureText = (applied) =>
   (applied?.failed || [])

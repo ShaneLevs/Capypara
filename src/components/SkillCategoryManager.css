@@ -1,11 +1,25 @@
-/* 分类管理弹窗：两块职责分开——左栏管分类本身（即时落库），右栏管 Skill 归属（勾选即保存）。
-   选中色沿用 SkillView 的 success 绿（主题把 brand 换成了灰阶，不能用 brand）。 */
+/* 弹窗外框：宽度跟着视口收，窗口拉小时不溢出屏幕。
+   TDesign 把 width 写成内联样式，所以用 max-width 兑现。 */
+.skill-category-dialog.t-dialog--default {
+  max-width: calc(100vw - 32px);
+}
+
+.skill-category-dialog .t-dialog__body {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  /* 高度跟视口走：窗口矮时先压高度，再让两栏各自滚动，不把弹窗顶出屏幕 */
+  height: clamp(360px, 68vh, 700px);
+  max-height: calc(100vh - 160px);
+  min-height: 0;
+}
+
 .category-manager {
   display: flex;
   gap: 16px;
-  height: clamp(460px, 68vh, 680px);
-  min-height: 460px;
-  max-height: 680px;
+  flex: 1;
+  min-height: 0;
+  min-width: 0;
 }
 
 /* ---------- 左栏 ---------- */
@@ -276,6 +290,25 @@
   white-space: nowrap;
 }
 
+/* 窄窗口：左栏收窄，工具栏换行，避免内容被挤出去 */
+@media (max-width: 720px) {
+  .category-manager-side {
+    width: 196px;
+  }
+
+  .category-skill-toolbar {
+    flex-wrap: wrap;
+  }
+
+  .category-skill-search {
+    flex: 1 1 140px;
+  }
+
+  .category-manager-skills-hint {
+    display: none;
+  }
+}
+
 .category-skill-toolbar {
   flex: none;
   display: flex;
@@ -423,11 +456,11 @@
 
 /* 删除撤销条：弹窗底部固定 */
 .category-undo-bar {
+  flex: none;
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  margin-top: 10px;
   padding: 6px 10px;
   border-radius: var(--td-radius-default);
   background: var(--td-bg-color-container-hover);

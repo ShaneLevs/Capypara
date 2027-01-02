@@ -425,7 +425,8 @@ defineExpose({ open });
 <template>
   <Dialog
     v-model:visible="visible"
-    width="880px"
+    dialog-class-name="skill-category-dialog"
+    width="min(880px, calc(100vw - 32px))"
     :header="t('commonApp.skill.category.managerTitle')"
     :footer="false"
   >
