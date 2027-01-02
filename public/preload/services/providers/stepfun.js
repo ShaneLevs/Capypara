@@ -231,7 +231,7 @@ module.exports = {
   // 主凭证不是普通 Cookie，而是网页请求头里的 Oasis-Token
   credentialLabelKey: 'commonApp.subscription.field.oasisToken',
   credentialPlaceholderKey: 'commonApp.subscription.field.oasisTokenPlaceholder',
-  // 自动扫描浏览器里的 Oasis-Token（登录 platform.stepfun.com 后就有）
+  // 自动采集登录态里的 Oasis-Token（登录 platform.stepfun.com 后就有）
   cookieHosts: ['platform.stepfun.com'],
   cookieNames: ['Oasis-Token'],
 

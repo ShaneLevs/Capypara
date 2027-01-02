@@ -22,6 +22,7 @@ const DESKTOP_ONLY_PRELOAD_SERVICE_FILES = [
   'cookie-worker.js',
   'localstorage-worker.js',
   'subscription-capture-desktop.js',
+  'api-manifest-desktop.js',
 ]
 
 // uTools 的 preload 写到 dist/preload（dev 也供 uTools 开发者工具加载）；桌面版
@@ -462,6 +463,8 @@ export default defineConfig({
   // 「关于」页展示的客户端版本：构建时取自 package.json（version:check 保证与 plugin.json / Cargo 一致）
   define: {
     __APP_VERSION__: JSON.stringify(pkg.version),
+    // 桌面专属界面分支（本机浏览器目录选择等）在 uTools 构建里被编译期裁掉。
+    __CAPYPARA_TARGET_APP__: JSON.stringify(IS_APP),
   },
   build: {
     outDir: OUT_DIR,

@@ -1,5 +1,6 @@
 import { inject, nextTick, provide, ref, watch } from "vue";
 import { useAppContext } from "./useAppContext";
+import { isAutoSubscriptionRefreshEnabled } from "./useNetworkPrefs.js";
 
 const PAGE_CONTEXT = Symbol("capypara.pageContext");
 
@@ -39,6 +40,9 @@ export function usePageRefresh(app, tab, refresh) {
   if (context) {
     watch([context.activeApp, context.activeTab], async ([currentApp, currentTab]) => {
       if (currentApp !== app || currentTab !== tab) return;
+      // 订阅页自动刷新会请求各服务的用量接口；设置里关闭后，切回页签只读本地缓存，
+      // 手动刷新仍然走 refreshNow / 页面上的刷新按钮。
+      if (app === "common" && tab === "subscription" && !isAutoSubscriptionRefreshEnabled()) return;
       // 等父组件的 v-show / v-if 更新落地后再刷新，避免隐藏期间重复拉取。
       await nextTick();
       await refreshNow();

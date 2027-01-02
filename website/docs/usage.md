@@ -62,20 +62,20 @@ GitHub 贡献墙风格的方格，每格代表一天的用量，颜色越深用�
 
 | 服务 | 凭证 |
 |---|---|
-| Open Design | 浏览器会话 Cookie |
+| Open Design | 站点会话 Cookie（桌面版从本机浏览器读取；uTools 版通过插件登录窗口） |
 | OpenCode Go | API Key |
 | Command Code | API Key |
-| DeepSeek | API Key（可选补充平台登录态看今日/月度，可直接从浏览器读） |
-| Cline | API Key，或读取本机 Cline 客户端登录态 |
+| DeepSeek | API Key（可选补充平台登录态看今日/月度；桌面版从本机浏览器读取，uTools 版通过插件登录窗口） |
+| Cline | API Key，或桌面版读取本机 Cline 客户端登录态 |
 | Kimi | Code API Key（可选补充网页 Token） |
 | Z.ai / GLM | API Key（可选区域：Global / BigModel CN） |
 | GLM Team | API Key + 组织 ID + 项目 ID |
 | MiniMax | API Key（Token Plan / 按量计费） |
 | Ollama Cloud | API Key |
 | Volcengine（火山方舟） | AK/SK（Coding Plan 额度） |
-| StepFun（阶跃星辰） | 浏览器 Cookie 里的 Oasis-Token（Coding Plan / Token Plan） |
-| Alibaba Cloud 百炼 Token Plan | 控制台 Cookie（团队 / 个人 × 国内 / 国际） |
-| Wylon（新云） | 控制台 localStorage 里的登录态 `neo-dashboard-auth-session`（可从本机浏览器读取，或粘贴整段 JSON / accessToken） |
+| StepFun（阶跃星辰） | 站点会话里的 Oasis-Token（Coding Plan / Token Plan；桌面版从浏览器 Cookie 读取，uTools 版通过插件登录窗口） |
+| Alibaba Cloud 百炼 Token Plan | 控制台 Cookie（团队 / 个人 × 国内 / 国际；两种发行版都手动粘贴） |
+| Wylon（新云） | 控制台 localStorage 里的登录态 `neo-dashboard-auth-session`（桌面版从本机浏览器读取；uTools 版通过插件登录窗口；也可手动粘贴整段 JSON / accessToken） |
 | OpenKodo | API Key（`ok_live_...`，可选从通用配置的 OpenKodo 供应商自动关联） |
 | 第三方 API | New API 账号 / Key，Sub2API，或自定义余额端点 |
 
@@ -84,17 +84,29 @@ Cline、Kimi、Z.ai / GLM、GLM Team、MiniMax、Ollama Cloud、Volcengine、Ste
 
 ### 凭证怎么取
 
-**Cookie 型**会扫描本机浏览器的登录态：
+**桌面版**会从本机浏览器读取登录态：
 
-- 支持的浏览器：Chrome、Edge、Brave、Chromium、Vivaldi、Arc、ego lite、Quark、QQ 浏览器等 Chromium 系应用，以及 Firefox、Safari。
-- 不在清单里的 Chromium 系浏览器会被自动发现。
+- Cookie 型：支持 Chrome、Edge、Brave、Chromium、Vivaldi、Arc、ego lite、Quark、QQ 浏览器等 Chromium 系应用，以及 Firefox、Safari；不在清单里的 Chromium 系浏览器会被自动发现。
 - macOS 首次读取会弹出钥匙串授权框，点「允许」即可。
 - 找不到时可以点「选择目录」，直接指定浏览器的用户数据目录。
-- 也可以手动粘贴 Cookie：在浏览器开发者工具的「应用 → Cookie」里复制值即可，只粘值也能识别。
-- DeepSeek 的「平台登录态」（今日/月度用量）也在浏览器里，但存的是 localStorage 而不是 Cookie：只要在 Chrome、Edge、Brave、Arc、ego lite 等 Chromium 系浏览器里登录过 platform.deepseek.com，编辑订阅时点「重新读取」就能直接读到。\n- Alibaba Cloud 百炼 Token Plan 不自动扫描：控制台 Cookie 是一整条包含多个名称的请求头，需要在开发者工具的「网络」面板里复制任一请求的完整 Cookie 头后粘贴；个人版要从额度请求里复制，不能只复制仪表盘页面的。
-- Wylon（新云）的登录态同样在浏览器 localStorage 里（键名 `neo-dashboard-auth-session`）：登录 dashboard.wylon.cn 后，选到 Wylon 时会自动读取，也可以点「从本机浏览器读取」或按 F12 → Application → Local Storage → https://dashboard.wylon.cn 复制整段值粘贴。适配器会在 accessToken 过期时自动用 refreshToken 换新并保存，不用每次重新获取；如果网页控制台先刷新过、旧 refreshToken 失效，刷新时会自动回读浏览器里最新登录态，不用手动点。StepFun 的 Oasis-Token 换新后也会自动保存。
+- localStorage 型：DeepSeek 的平台登录态（`platform.deepseek.com` 的 `userToken`）和 Wylon 的控制台登录态（`dashboard.wylon.cn` 的 `neo-dashboard-auth-session`）同样从本机浏览器读取；只要在支持的 Chromium 系浏览器里登录过对应站点即可。
+- Cline 的「本机客户端登录态」也只在桌面版自动发现。
+- 也可以手动粘贴 Cookie / 登录态：在浏览器开发者工具的「应用 → Cookie」或「Local Storage」里复制值即可，只粘值也能识别。
+- Alibaba Cloud 百炼 Token Plan 不自动扫描：控制台 Cookie 是一整条包含多个名称的请求头，需要在开发者工具的「网络」面板里复制任一请求的完整 Cookie 头后粘贴；个人版要从额度请求里复制，不能只复制仪表盘页面的。
+
+**uTools 版**通过插件自己的登录窗口读取登录态，不读取系统浏览器或钥匙串：
+
+- 点击「通过窗口登录」，在打开的插件窗口里登录对应站点。
+- 回到插件点「读取登录态」，只读取该站点声明的 Cookie 名称或 localStorage 键。
+- 登录窗口的会话按插件隔离并持久化，登录一次后后续读取仍可用；窗口关闭后重新点「通过窗口登录」即可。
+- Alibaba Cloud 百炼 Token Plan 和 Cline 在 uTools 版仍为手动填写。
+- 也可以直接手动粘贴 Cookie / API Key。
 
 **API Key 型**直接粘贴 Key，刷新时请求服务商的官方用量接口。
+
+### 自动刷新
+
+默认情况下，进入订阅页、切回页签或展开桌面托盘 / uTools 快捷面板的用量页时，会自动刷新订阅用量（服务层 5 分钟内不重复请求）。可在「设置 → 同步与数据 → 网络访问」关闭「自动刷新订阅用量」；关闭后只读本地缓存，右上角刷新按钮仍可手动刷新。
 
 ### 自动关联通用供应商
 
@@ -118,16 +130,16 @@ Cline、Kimi、Z.ai / GLM、GLM Team、MiniMax、Ollama Cloud、Volcengine、Ste
 
 - 左键点击托盘图标打开面板，右键打开主窗口。
 - 面板里的订阅行提供手动刷新按钮（标题右侧 `↻` 可刷新全部），失败时保留缓存，不打扰。
+- 展开面板并停在「用量」页签时，默认会自动刷新订阅用量；关闭「自动刷新订阅用量」后只展示缓存。
 
 ## 关闭订阅用量
 
 在「设置 → 外观与通用 → 订阅用量」关闭开关后：
 
-- 不再读取任何浏览器 Cookie。
-- 不再调用订阅用量接口。
+- 桌面版不再读取本机浏览器登录态，uTools 版不再使用插件登录窗口；两种发行版都不再调用订阅用量接口。
 - 已保存的订阅记录仍在本机，重新开启后可以继续用。
 
-也可以逐条删除订阅，删除时已保存的凭证一并清除。
+也可以逐条删除订阅，删除时已保存的凭证一并清除。若只想停止自动联网，可在「设置 → 同步与数据 → 网络访问」关闭「自动刷新订阅用量」。
 
 ## 相关阅读
 

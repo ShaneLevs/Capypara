@@ -184,7 +184,7 @@ const importUtoolsData = (force = false) => {
   const pending = cloudPending()
   if (isDesktop()) return { imported: 0, skipped: true, reason: 'desktop', cloudPending: pending }
   // 云端尚未拉完时，宿主里可能只有上次启动的旧副本或空壳。此处先不合并，
-  // 由 utools-sync 在云端就绪后调用 force 重跑；否则“桌面先写 → uTools 启动”
+  // 等宿主同步就绪后调用 force 重跑；否则“桌面先写 → uTools 启动”
   // 会把桌面端的通用配置主档挡回旧值。
   if (pending) return { imported: 0, skipped: true, reason: 'cloud-pending', cloudPending: pending }
   const hostDb = typeof window !== 'undefined' && window.utools && window.utools.db
@@ -230,7 +230,7 @@ const importUtoolsData = (force = false) => {
     hostSyncKey = null
   }
   // 宿主镜像文档（含共享同步密钥密文）：能读出宿主密钥就解回本地形态，
-  // 读不到则跳过（交给 utools-sync 拉取，避免把 s1 密文原样落进本地库）。
+  // 读不到则跳过（交给宿主同步拉取，避免把 s1 密文原样落进本地库）。
   const convertIncomingPortable = (incoming) => {
     if (!hasSyncCiphertext(incoming)) return { ok: true, doc: incoming, converted: false }
     if (!hostSyncKey) return { ok: false, reason: 'no-sync-key' }
@@ -386,7 +386,7 @@ const importLegacyCloudDocs = (force = false) => {
     return { imported: 0, skipped: true, reason: 'no-host-db' }
   }
   // 云端还在拉取时先不做：此刻 host DB 可能还没有别的设备写下的旧文档，
-  // 写完标记就再也不会重试了。拉取完成后由 utools-sync 的 reimport 再调一次。
+  // 写完标记就再也不会重试了。拉取完成后由宿主同步的 reimport 再调一次。
   if (cloudPending()) {
     return { imported: 0, skipped: true, reason: 'cloud-pending' }
   }

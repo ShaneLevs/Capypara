@@ -32,8 +32,7 @@ const setWriteHook = (fn) => {
   _writeHook = typeof fn === 'function' ? fn : null
 }
 
-// 静默应用模式：utools-sync 用云端清单覆盖本地时，写入既不推进本地清单版本，
-// 也不触发写钩子（避免拉取过程中再次触发 reconcile / 镜像）。
+// 静默应用模式：批量应用外部清单时，写入既不推进本地清单版本，也不触发写钩子。
 let _syncApplyingDepth = 0
 
 const withSyncApplying = (fn) => {

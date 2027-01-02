@@ -26,6 +26,20 @@ ok(sections.length > 0, '按功能域声明了 API')
 ok(allowed.size === new Set(sections.flat()).size, 'manifest 没有重复方法')
 ok(![...allowed].some((key) => key.startsWith('_')), 'manifest 不包含内部下划线方法')
 ok(!allowed.has('exportConfigsToFile') && !allowed.has('importConfigsFromFile'), 'manifest 不包含任意文件读写入口')
+// 桌面专属项单独放 api-manifest-desktop.js，uTools 构建会排除该文件。
+const desktopManifest = require('../public/preload/services/api-manifest-desktop')
+ok(
+  Object.values(desktopManifest).flat().includes('pickSubscriptionCookieDir'),
+  '桌面专属清单包含本机浏览器目录选择',
+)
+const sharedManifestSource = fs.readFileSync(
+  path.join(root, 'public/preload/services/api-manifest.js'),
+  'utf8',
+)
+ok(
+  !sharedManifestSource.includes('"pickSubscriptionCookieDir"'),
+  '共享清单不声明桌面专属目录选择',
+)
 
 // 渲染层、共享面板、桌面 bridge 里出现的 window.services 方法必须在清单里。
 const sourceFiles = []
@@ -95,6 +109,15 @@ ok(runtimeKeys.includes('getSubscriptionCaptureCapabilities'), '订阅采集能�
 ok(!runtimeKeys.includes('pickSubscriptionCookieDir'), 'uTools 版不暴露本机浏览器目录选择接口')
 const captureCaps = window.services.getSubscriptionCaptureCapabilities()
 ok(captureCaps.mode === 'login-window', 'uTools 版订阅采集走插件登录窗口')
+ok(
+  runtimeKeys.includes('getNetworkPrefs') && runtimeKeys.includes('setNetworkPrefs'),
+  '自动刷新偏好读写接口可用',
+)
+ok(
+  window.services.getNetworkPrefs().autoModelCatalog === true &&
+    window.services.getNetworkPrefs().autoSubscriptionRefresh === true,
+  '自动刷新偏好默认开启',
+)
 ok(runtimeKeys.includes('readCommonProviders'), '自动网关读取通用供应商接口可用')
 ok(runtimeKeys.includes('readCommonUsage'), '通用统计读取接口可用')
 ok(runtimeKeys.includes('getGrokUngroupedModels'), 'Grok 未分组模型接口可用')

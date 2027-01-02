@@ -2,9 +2,9 @@
 // 结果同时显示在订阅页和桌面版菜单栏（托盘）里。
 //
 // 两种凭证：
-//   Cookie   —— open-design 这类站点只给浏览器登录态（better-auth 的 HttpOnly 会话 Cookie），
-//               没有公开的用量接口和 token 分发；用户在浏览器里已经登录了，就直接读那份 Cookie
-//               去请求它自己前端调用的接口，不额外要一次登录。
+//   Cookie   —— open-design 这类站点只给站点登录态（better-auth 的 HttpOnly 会话 Cookie），
+//               没有公开的用量接口和 token 分发；用户在浏览器 / 插件登录窗口里已经登录了，
+//               就直接读那份会话去请求它自己前端调用的接口，不额外要一次登录。
 //   API Key  —— OpenCode Go / Command Code 的用量接口只认 Bearer Key，没有可复用的浏览器会话；
 //               用户粘贴一次，加密存本机，刷新时直接请求官方接口。
 //
@@ -19,9 +19,6 @@
 // 刷新用量时会自动关联成一条订阅（credentialSource='common'），Key 直接取自通用供应商主数据；
 // 用户在订阅页手动换了 Key 之后那条记录就归用户管，不再跟随通用配置。
 const db = require('./db')
-const fs = require('node:fs')
-const os = require('node:os')
-const path = require('node:path')
 const https = require('node:https')
 const crypto = require('./crypto')
 const { t } = require('./i18n')
@@ -59,7 +56,7 @@ const ERR_DISABLED = 'disabled'
 const ERR_INVALID_COOKIE = 'invalid_cookie'
 const CONSENT_PREFIX = 'subscription_consent_'
 
-// 适配器凭证类型：cookie 走浏览器登录态，apiKey 由用户手填并加密保存在本机
+// 适配器凭证类型：cookie 走站点登录态，apiKey 由用户手填并加密保存在本机
 const AUTH_COOKIE = 'cookie'
 const AUTH_API_KEY = 'apiKey'
 // 凭证来源：用户手填 / 自动关联通用配置里的同名供应商
@@ -68,7 +65,7 @@ const SOURCE_COMMON = 'common'
 const ERR_NO_KEY = 'no_key'
 // Key 有效但没有对应套餐（OpenCode Go 对无订阅账号返回 403）
 const ERR_NO_PLAN = 'no_plan'
-// API Key 型订阅只能由用户重新粘贴，不能像 Cookie 那样回浏览器读取
+// API Key 型订阅只能由用户重新粘贴，不能像 Cookie 那样回登录态读取
 const ERR_MANUAL_ONLY = 'manual_only'
 // DeepSeek 平台私有接口（platform.deepseek.com）的三种情况，必须分开处理：
 //   429 + HTML「Request Blocked」—— 不带浏览器 UA 被边缘拦截，跟凭证、网络都无关
@@ -818,7 +815,7 @@ for (const adapter of EXTRA_ADAPTERS) {
 
 // 新增适配器（来自 providers/）不定义 cookieHosts / platformToken，走统一的 ctx 调用
 const isExtraAdapter = (adapter) => !!adapter && !LEGACY_ADAPTERS[adapter.id]
-// API Key 型新增适配器的主凭证在浏览器 localStorage 里（如 Wylon 的控制台登录态）：
+// API Key 型新增适配器的主凭证在站点 localStorage 里（如 Wylon 的控制台登录态）：
 // 可由宿主 provider 异步读取，并在刷新失败 / 缺失时自动回读最新登录态
 const adapterHasLocalStorageCredential = (adapter) =>
   isExtraAdapter(adapter) &&
@@ -982,7 +979,7 @@ const publicItem = (item, now = Date.now()) => {
     hasCredential: !!stored || auto,
     // 平台登录态（DeepSeek 的 userToken）只说「有没有存」，原文不出 preload
     hasPlatformToken: !!item.platformToken,
-    // 平台登录态的来源浏览器（从 localStorage 抓到时才有；手填为空）
+    // 平台登录态的采集来源（桌面版为浏览器名，uTools 为插件登录窗口；手填为空）
     platformTokenSource: item.platformTokenSource || '',
     // 新增适配器的第二类凭证（网页 Token / 区域等）也只暴露「是否已存」
     extraFilled: extraFilledKeys(item, adapter),
@@ -1162,38 +1159,15 @@ const fetchSubscriptionMonth = async ({ id, year, month } = {}) => {
 
 const newId = () => `sub_${Date.now().toString(36)}${Math.random().toString(36).slice(2, 7)}`
 
-// 桌面版用户手选的浏览器数据目录：去空、去重、最多 8 条
-// 手选目录允许来自 pickCookieDir 的系统文件选择器，或位于已知浏览器数据根目录内；
-// 渲染层不能凭字符串直接指向任意本机目录。
-let approvedCookieDirs = new Set()
-const allowedCookieRoots = () => {
-  const home = os.homedir()
-  const roots = [
-    path.join(home, 'Library', 'Application Support'),
-    path.join(home, 'AppData', 'Local'),
-    path.join(home, 'AppData', 'Roaming'),
-    path.join(home, '.config'),
-    path.join(home, '.mozilla'),
-  ]
-  return roots.map((p) => path.resolve(p))
-}
-
+// 桌面版用户手选的浏览器数据目录：去空、去重、最多 8 条。
+// 路径是否允许由桌面 provider 在采集时校验；uTools 没有本机目录选择，
+// 这个字段在 uTools 侧始终是空数组。
 const normalizeDirs = (dirs) =>
   Array.from(
     new Set(
       (Array.isArray(dirs) ? dirs : [])
         .map((d) => (typeof d === 'string' ? d.trim() : ''))
-        .filter((d) => {
-          if (!d || !path.isAbsolute(d)) return false
-          const resolved = path.resolve(d)
-          if (approvedCookieDirs.has(resolved)) return true
-          const filename = path.basename(resolved).toLowerCase()
-          if (filename === 'cookies' || filename.endsWith('.sqlite')) return false
-          return allowedCookieRoots().some((root) => {
-            const rel = path.relative(root, resolved)
-            return !!rel && !rel.startsWith('..') && !path.isAbsolute(rel)
-          })
-        }),
+        .filter(Boolean),
     ),
   ).slice(0, 8)
 
@@ -1437,7 +1411,7 @@ const refreshOne = async (item) => {
           )
           return { snapshot: { ...snapshot, fetchedAt: Date.now() }, renewedCredential }
         }
-        // 主凭证在浏览器 localStorage（如 Wylon）：自动读一次，读到就直接用并回写
+        // 主凭证在站点 localStorage（如 Wylon）：自动读一次，读到就直接用并回写
         const captured = await readBrowserCredential()
         if (!captured) throw makeError(ERR_NO_KEY, 'api key required')
         const { snapshot, renewedCredential } = splitAdapterSnapshot(
@@ -1884,45 +1858,6 @@ const captureLocalStorageCredential = async (provider, options) => {
     console.warn('[subscriptions] 自动读取浏览器 localStorage 凭证失败:', e && e.message)
     return null
   }
-}
-
-/**
- * 桌面版：让用户手选一个浏览器数据目录（浏览器清单之外的兜底）。
- * 返回 {ok, dir, kind, name, dbCount} 或 {ok:false, canceled:true}；
- * 目录存在但没有 Cookie 库时 ok:false + kind:'unknown'，UI 据此提示选错了。
- */
-// 声明成 async：桌面版 bridge 因此走异步任务通道（不阻塞 WebView），
-// uTools 版直接 await 一个同步就能拿到的结果，两边语义一致。
-const pickCookieDir = async () => {
-  requireSubscriptionConsent()
-  if (!captureProvider || typeof captureProvider.inspectDir !== 'function') {
-    return { ok: false, error: 'unsupported' }
-  }
-  let picked = null
-  try {
-    picked = window.utools.showOpenDialog({
-      title: t('service.subscription.pickDirTitle'),
-      properties: ['openDirectory'],
-      buttonLabel: t('service.subscription.pickDirConfirm'),
-    })
-  } catch (e) {
-    console.error('[subscriptions] 选择目录失败:', e)
-    return { ok: false, error: 'dialog_failed' }
-  }
-  const dir = Array.isArray(picked) ? picked[0] : picked
-  if (!dir) return { ok: false, canceled: true }
-  const info = captureProvider.inspectDir(dir)
-  if (!info.ok) return { ok: false, dir, kind: info.kind || 'unknown', error: 'no_cookie_db' }
-  const resolved = path.resolve(dir)
-  try {
-    if (!fs.statSync(resolved).isDirectory()) {
-      return { ok: false, dir, kind: info.kind || 'unknown', error: 'no_cookie_db' }
-    }
-  } catch (e) {
-    return { ok: false, dir, kind: info.kind || 'unknown', error: 'no_cookie_db' }
-  }
-  approvedCookieDirs.add(resolved)
-  return { ok: true, dir: resolved, kind: info.kind, name: info.name, dbCount: info.dbCount }
 }
 
 // 打开登录页。桌面版用系统默认浏览器；uTools 版由 provider 打开插件自己的
@@ -2530,7 +2465,6 @@ module.exports = {
   reloginSubscription,
   probeCookie,
   probePlatformToken,
-  pickCookieDir,
   openLogin,
   setCaptureProvider,
   getCaptureCapabilities,
@@ -2540,6 +2474,7 @@ module.exports = {
   AUTO_REFRESH_MS,
   // 冒烟测试用（仅内部/测试可见，不暴露给渲染层）
   _internal: {
+    requireSubscriptionConsent,
     captureCookie,
     capturePlatformToken,
     windowKeyOf,

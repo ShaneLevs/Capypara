@@ -62,20 +62,20 @@ Session counts and token share per model. A single session can use several model
 
 | Service | Credential |
 |---|---|
-| Open Design | Browser session cookie |
+| Open Design | Site session cookie (desktop reads local browsers; uTools uses the plugin login window) |
 | OpenCode Go | API key |
 | Command Code | API key |
-| DeepSeek | API key (optional platform session for today/monthly, readable from your browser) |
-| Cline | API key, or the saved sign-in of the local Cline client |
+| DeepSeek | API key (optional platform session for today/monthly; desktop reads local browsers, uTools uses the plugin login window) |
+| Cline | API key, or the local Cline client session in the desktop app |
 | Kimi | Code API key (optional web token) |
 | Z.ai / GLM | API key (optional region: Global / BigModel CN) |
 | GLM Team | API key + organization ID + project ID |
 | MiniMax | API key (Token Plan / pay-as-you-go) |
 | Ollama Cloud | API key |
 | Volcengine | AK/SK (Coding Plan quota) |
-| StepFun | Oasis-Token from the browser cookie (Coding Plan / Token Plan) |
-| Alibaba Cloud Bailian Token Plan | Console cookie (Team / Personal × mainland / international) |
-| Wylon | Console session stored in localStorage (`neo-dashboard-auth-session`; readable from your browser, or paste the whole JSON / accessToken) |
+| StepFun | Oasis-Token from the site session (Coding Plan / Token Plan; desktop reads it from the browser cookie, uTools uses the plugin login window) |
+| Alibaba Cloud Bailian Token Plan | Console cookie (Team / Personal × mainland / international; manual in both builds) |
+| Wylon | Console session stored in localStorage (`neo-dashboard-auth-session`; desktop reads local browsers, uTools uses the plugin login window, or paste the whole JSON / accessToken) |
 | OpenKodo | API key (`ok_live_...`; can also auto-link from an OpenKodo provider in Shared config) |
 | Third-party APIs | New API account / key, Sub2API, or a custom balance endpoint |
 
@@ -83,17 +83,29 @@ The Cline, Kimi, Z.ai / GLM, GLM Team, MiniMax, Ollama Cloud, Volcengine, StepFu
 
 ### Getting the credential
 
-For **cookie** services, Capypara scans local browser logins:
+In the **desktop app**, Capypara reads sessions from local browsers:
 
-- Chromium-based browsers: Chrome, Edge, Brave, Chromium, Vivaldi, Arc, ego lite, Quark, QQ Browser and others; Firefox and Safari too.
-- Chromium browsers outside the built-in list are discovered automatically.
+- Cookie services: Chromium-based browsers such as Chrome, Edge, Brave, Chromium, Vivaldi, Arc, ego lite, Quark and QQ Browser, plus Firefox and Safari. Chromium browsers outside the built-in list are discovered automatically.
 - macOS asks for Keychain permission on first read; approve it.
 - If nothing is found, "Select directory" points at a browser profile directly.
-- You can also paste a cookie by hand from DevTools → Application → Cookies. Pasting the bare value works.
-- DeepSeek's "platform session" (today/monthly spend) also lives in the browser, but in localStorage rather than a cookie: if you have signed in to platform.deepseek.com in a Chromium-based browser (Chrome, Edge, Brave, Arc, ego lite, …), click "Read again" while editing the subscription and it is filled in for you.\n- Alibaba Cloud Bailian Token Plan is not auto-scanned: its console cookie is a full header with several names. Copy any request's complete Cookie header from DevTools → Network and paste it. Personal plans must copy the cookie from the quota request, not just the dashboard page.
-- Wylon's session also lives in browser localStorage (key `neo-dashboard-auth-session`): sign in at dashboard.wylon.cn and it is read automatically when you pick Wylon, or click "Read from local browser" / open F12 → Application → Local Storage → https://dashboard.wylon.cn and paste the whole value. The adapter refreshes the accessToken with its refreshToken automatically and saves the rotated credential, so there is no need to re-fetch it each time; if the web console refreshed first and the stored refreshToken became stale, the next refresh automatically re-reads the newest session from your browser. StepFun's renewed Oasis-Token is saved the same way.
+- localStorage sessions: DeepSeek's platform session (`userToken` on `platform.deepseek.com`) and Wylon's console session (`neo-dashboard-auth-session` on `dashboard.wylon.cn`) are also read from local browsers; signing in to the site in a supported Chromium-based browser is enough.
+- Cline's local client session is also auto-discovered only in the desktop app.
+- You can also paste a cookie or session by hand from DevTools → Application → Cookies / Local Storage. Pasting the bare value works.
+- Alibaba Cloud Bailian Token Plan is not auto-scanned: its console cookie is a full header with several names. Copy any request's complete Cookie header from DevTools → Network and paste it. Personal plans must copy the cookie from the quota request, not just the dashboard page.
+
+In the **uTools plugin**, sessions come from the plugin's own login window — system browsers and the keychain are not read:
+
+- Click "Sign in via window" and sign in to the site in the opened plugin window.
+- Back in the plugin, click "Read session"; only the cookie names or localStorage keys declared for that site are read.
+- uBrowser sessions are isolated per plugin and persist, so one sign-in is enough; if the window was closed, click "Sign in via window" again.
+- Alibaba Cloud Bailian Token Plan and Cline remain manual in the uTools plugin.
+- You can also paste a cookie or API key directly.
 
 For **API key** services, paste the key; refreshes call the vendor's official usage endpoint.
+
+### Auto-refresh
+
+By default, opening the subscription page, returning to its tab, or expanding the usage tab in the desktop tray / uTools quick panel refreshes subscription usage automatically (the service throttles repeat requests to once every 5 minutes). Turn off "Auto-refresh subscription usage" under Settings → Sync & Data → Network access to show only cached data; the refresh button still works manually.
 
 ### Auto-linked providers
 
@@ -117,16 +129,16 @@ The tray panel's Usage tab shows the same stats plus a mini progress bar for eac
 
 - Left-click the tray icon for the panel; right-click opens the main window.
 - Each subscription row has a manual refresh; the `↻` next to the heading refreshes all. Failures keep the cached value and stay quiet.
+- Expanding the panel on the Usage tab refreshes subscription usage automatically by default; turn off "Auto-refresh subscription usage" to show cached data only.
 
 ## Turning it off
 
 Disable the switch under Settings → General → Subscription usage:
 
-- No browser cookie is read.
-- No quota endpoint is called.
+- The desktop app stops reading local browser sessions; the uTools plugin stops using the plugin login window. Neither build calls quota endpoints.
 - Saved subscriptions stay on disk and work again when you re-enable it.
 
-You can also delete subscriptions one at a time; deletion clears the stored credential.
+You can also delete subscriptions one at a time; deletion clears the stored credential. To stop only automatic network requests, turn off "Auto-refresh subscription usage" under Settings → Sync & Data → Network access.
 
 ## Read next
 

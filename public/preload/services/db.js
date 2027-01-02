@@ -5,8 +5,9 @@
 // `~/.capypara/db`，即使本地库初始化失败也绝不回退到 uTools 同步库。
 //
 // 三种运行态：
-//   - 本地库正常（__CAPYPARA_USE_LOCAL_DB__ === true）：所有文档走本地库，
-//     可同步文档再由 utools-sync 镜像到宿主库。
+//   - 本地库正常（__CAPYPARA_USE_LOCAL_DB__ === true）：
+//     uTools 版可同步文档直接读写宿主库，本地专属文档走本地库；
+//     桌面版所有文档走本地库。
 //   - 本地库不可用（=== false）：可同步文档可临时使用宿主库；本地专属文档的
 //     读取视为不存在、写入抛 LOCAL_DB_UNAVAILABLE（调用方暂停保存并提示用户）。
 //   - 未设置（单测 / usage-worker 直接 require service 模块）：沿用注入的

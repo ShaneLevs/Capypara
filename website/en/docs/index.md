@@ -47,8 +47,9 @@ Both can sit on the same machine and share the data in `~/.capypara/`. See [Inst
 
 - Config, keys and usage stay on this machine. Nothing is uploaded.
 - API keys are encrypted on disk; the key file is readable only by your account.
-- Subscription quota uses a site session cookie or an API key you paste, and only contacts that service's official domain.
-- Turning the feature off stops browser cookie reads and quota API calls.
+- Subscription quota uses a site session or an API key you paste and contacts only that service's official domain. The desktop app reads local browsers; the uTools plugin reads through its own login window.
+- Turning the feature off stops session reads and quota API calls.
+- The model catalog checks models.dev at most once a day by default and can be turned off in Settings; all other network requests happen only when you act.
 
 See [Data and privacy](./data-and-privacy) for the full picture.
 

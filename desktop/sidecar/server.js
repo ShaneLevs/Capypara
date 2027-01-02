@@ -59,8 +59,9 @@ try {
   // 所以 uTools 构建可以整块排除这些桌面专属模块。
   try {
     const subscriptions = require("./services/subscriptions");
-    require("./services/subscription-capture-desktop").register(subscriptions);
-    services.pickSubscriptionCookieDir = subscriptions.pickCookieDir;
+    const desktopCapture = require("./services/subscription-capture-desktop");
+    desktopCapture.register(subscriptions);
+    services.pickSubscriptionCookieDir = desktopCapture.pickCookieDir;
   } catch (e) {
     console.error("[sidecar] 订阅浏览器采集初始化失败", e);
   }

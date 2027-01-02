@@ -1,5 +1,9 @@
 # uTools 多设备同步重构方案（全局版本清单 + 整份快照覆盖）
 
+> **已废弃（历史方案，仅作记录）**：`utools-sync.js`、2 秒轮询与三向快照同步已整体移除。
+> 现在可移植配置由 `db.js` 直接读写 `utools.db`，跨设备同步交给 uTools 账号的数据同步；
+> 实际实现见 `AGENTS.md`「共享 DB / uTools 分流」「跨设备同步」与 `docs/architecture.md`。
+
 ## 1. 背景与结论
 
 uTools 端与桌面端共用本地文档库 `~/.capypara/db`，但跨设备唯一的同步通道是

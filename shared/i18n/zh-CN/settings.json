@@ -55,7 +55,7 @@
     },
     "modelCatalog": {
       "title": "模型数据",
-      "desc": "模型预设与品牌图标来自 models.dev，每日自动更新。",
+      "desc": "模型预设与品牌图标来自 models.dev，默认每天检查一次更新；可关闭自动更新或手动拉取。",
       "lastUpdated": "上次更新：{time}",
       "neverUpdated": "尚未更新",
       "refresh": "拉取最新数据",
@@ -74,6 +74,21 @@
       "title": "跨设备同步",
       "desc": "可移植配置直接保存在 uTools 数据库，由 uTools 账号同步负责跨设备同步；插件不再自行定时读写同步库。用量统计、订阅凭证等本机数据只保存在当前设备。"
     },
+    "network": {
+      "modelCatalogAuto": {
+        "title": "自动更新模型目录",
+        "desc": "启动或窗口重新可见时，按 24 小时间隔请求 models.dev。关闭后不再自动请求，仍可手动拉取最新数据。"
+      },
+      "subscriptionAuto": {
+        "title": "自动刷新订阅用量",
+        "desc": "进入订阅页、切回页签或展开托盘面板时，自动请求各服务的用量接口（5 分钟内不重复）。关闭后只读本地缓存，仍可手动刷新。"
+      },
+      "scopeTitle": "联网范围",
+      "scopeModel": "模型目录：models.dev（/catalog.json、/labs、/logos/*.svg）。请求只带固定 User-Agent，不发送任何账号、密钥或本机数据。",
+      "scopeSubscription": "订阅用量：仅在你启用订阅用量并添加订阅后，访问各服务官方域名（open-design.ai / amr-api.open-design.ai、platform.stepfun.com、opencode.ai、api.commandcode.ai、api.cline.bot、api.kimi.com、api.z.ai、open.bigmodel.cn、api.minimax.io / api.minimaxi.com、ollama.com、open.volcengineapi.com、dashboard.wylon.cn、api.openkodo.ai、api.deepseek.com、bailian.console.aliyun.com 等）；只发送对应服务的会话 Cookie 或 API Key。",
+      "scopeOther": "其他联网只在你主动操作时发生：检查更新（GitHub Release）、安装 Skill / 插件（SkillHub / 魔搭 / skills.sh / npm 源）、测试供应商连接或拉取模型列表（你填写的 Base URL）、MCP 工具发现（你配置的 MCP 服务器）、打开登录窗口（对应服务登录页）。",
+      "scopeNoUpload": "以上请求都不经过 Capypara 服务器；订阅凭证只发往对应服务的官方域名。"
+    },
     "section": {
       "appearance": "外观",
       "locale": "语言与单位",
@@ -81,6 +96,7 @@
       "privacy": "隐私与订阅",
       "sync": "跨设备同步",
       "catalog": "模型数据",
+      "network": "网络访问",
       "about": "关于 Capypara",
       "update": "版本更新"
     },

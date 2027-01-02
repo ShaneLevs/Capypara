@@ -34,6 +34,7 @@ const SERVICE_METHODS = new Set([
   'getSubscriptionsTray',
   'refreshSubscription',
   'refreshSubscriptions',
+  'getNetworkPrefs',
 ])
 
 const UTOOLS_ACTIONS = new Set([

@@ -2,12 +2,14 @@
 //
 // 渲染层可以直接访问 window.services，因此这里必须显式声明对外方法/常量；
 // 新增接口时同步登记，检查脚本 tests/smoke-service-api-test.cjs 会在构建前跑。
-module.exports = {
+const manifest = {
   runtime: [
     "getNativeId",
     "getModelCatalogData",
     "refreshModelCatalog",
     "getModelCatalogStatus",
+    "getNetworkPrefs",
+    "setNetworkPrefs",
     "migrateLegacyData",
     "getLocale",
     "setLocale",
@@ -568,7 +570,6 @@ module.exports = {
     "reloginSubscription",
     "probeSubscriptionCookie",
     "probeSubscriptionPlatformToken",
-    "pickSubscriptionCookieDir",
     "openSubscriptionLogin",
     "getSubscriptionCaptureCapabilities",
     "getSubscriptionsTray",
@@ -577,3 +578,16 @@ module.exports = {
 
   agentInfo: ["getAgentInstallInfo"],
 };
+
+// 桌面版专属清单放在单独文件里；uTools 构建会排除该文件，清单随之不含桌面能力。
+try {
+  const desktop = require("./api-manifest-desktop");
+  for (const [group, methods] of Object.entries(desktop || {})) {
+    manifest[group] = [...(manifest[group] || []), ...methods];
+  }
+} catch (e) {
+  // uTools 产物里没有这个文件，属于预期情况；其它加载错误照常抛出。
+  if (!e || e.code !== "MODULE_NOT_FOUND") throw e;
+}
+
+module.exports = manifest;

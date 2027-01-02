@@ -811,7 +811,7 @@ module.exports = {
   label: 'Alibaba Cloud',
   loginUrl: 'https://bailian.console.aliyun.com/cn-beijing?tab=plan#/efm/subscription/token-plan',
   authKind: 'cookie',
-  // 控制台 Cookie 是一整条头（多个 Cookie 名称），本机浏览器扫描只取命中单条，
+  // 控制台 Cookie 是一整条头（多个 Cookie 名称），自动采集只取命中单条，
   // 拿到也不完整，所以这家不做自动扫描，由用户按说明整条粘贴。
   manualCookieOnly: true,
   extraFields: [

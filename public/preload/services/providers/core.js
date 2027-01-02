@@ -20,7 +20,7 @@ const ERR_NO_PLAN = 'no_plan'
 const ERR_RATE_LIMITED = 'rate_limited'
 // 本机登录态 / 配置文件不存在，用户需要先登录对应客户端
 const ERR_NOT_CONFIGURED = 'not_configured'
-// 超时（含钥匙串授权框没人点、后台进程没返回）
+// 采集或请求超时（如浏览器采集等待系统授权、后台进程没返回）
 const ERR_TIMEOUT = 'timeout'
 
 // 单次请求超时：多数站点实测 1s 内返回，给足余量但仍要能失败（托盘/UI 会等）

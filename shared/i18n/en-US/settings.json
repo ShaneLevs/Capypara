@@ -55,7 +55,7 @@
     },
     "modelCatalog": {
       "title": "Model data",
-      "desc": "Model presets and brand icons come from models.dev and refresh daily.",
+      "desc": "Model presets and brand icons come from models.dev. Capypara checks for updates once a day by default; you can turn off auto-updates or fetch manually.",
       "lastUpdated": "Last updated: {time}",
       "neverUpdated": "Not updated yet",
       "refresh": "Fetch latest data",
@@ -74,6 +74,21 @@
       "title": "Cross-device sync",
       "desc": "Portable config is stored directly in the uTools database, and cross-device sync is handled by your uTools account. The plugin no longer runs its own periodic sync writes. Usage stats, subscription credentials and other local data stay on this device."
     },
+    "network": {
+      "modelCatalogAuto": {
+        "title": "Auto-update model catalog",
+        "desc": "Checks models.dev on startup or when the window becomes visible again, at most once every 24 hours. When off, no automatic request is made; you can still fetch the latest data manually."
+      },
+      "subscriptionAuto": {
+        "title": "Auto-refresh subscription usage",
+        "desc": "Requests each service's usage API when you open the subscription page, return to its tab, or expand the tray panel (throttled to once every 5 minutes). When off, cached data is shown and you can still refresh manually."
+      },
+      "scopeTitle": "What gets contacted",
+      "scopeModel": "Model catalog: models.dev (/catalog.json, /labs, /logos/*.svg). Requests carry only a fixed User-Agent; no account, key, or local data is sent.",
+      "scopeSubscription": "Subscription usage: only after you enable subscription usage and add a subscription, Capypara contacts each service's official domain (open-design.ai / amr-api.open-design.ai, platform.stepfun.com, opencode.ai, api.commandcode.ai, api.cline.bot, api.kimi.com, api.z.ai, open.bigmodel.cn, api.minimax.io / api.minimaxi.com, ollama.com, open.volcengineapi.com, dashboard.wylon.cn, api.openkodo.ai, api.deepseek.com, bailian.console.aliyun.com, etc.); only that service's session cookie or API key is sent.",
+      "scopeOther": "All other network requests happen only when you act: checking for updates (GitHub Releases), installing Skills / plugins (SkillHub / ModelScope / skills.sh / npm sources), testing a provider connection or fetching model lists (the Base URL you entered), MCP tool discovery (the MCP servers you configured), or opening a login window (the service's sign-in page).",
+      "scopeNoUpload": "None of these requests go through Capypara servers; subscription credentials are sent only to the corresponding service's official domain."
+    },
     "section": {
       "appearance": "Appearance",
       "locale": "Language & units",
@@ -81,6 +96,7 @@
       "privacy": "Privacy & subscriptions",
       "sync": "Cross-device sync",
       "catalog": "Model data",
+      "network": "Network access",
       "about": "About Capypara",
       "update": "App updates"
     },

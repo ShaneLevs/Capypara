@@ -69,9 +69,9 @@ $env:CAPYPARA_NODE = (Get-Command node).Source
 
 ## uTools 版和桌面版的数据是同一份吗
 
-是。两者都读写 `~/.capypara/`，包括供应商主数据、Claude 配置方案、统计汇总和订阅。
+本地专属数据是同一份：两者都读写 `~/.capypara/`，包括统计汇总、订阅凭证、偏好和网关配置。
 
-uTools 版第一次装载时会把旧版插件在 uTools 宿主数据库里的数据导入这个共享目录。导入是幂等的，重复执行不会产生重复记录。
+可移植配置（供应商与模型主数据、通用 MCP、Claude 配置方案、分组顺序、自定义字段名）在 uTools 版直接保存在 uTools 数据库并随账号同步，桌面版则存在 `~/.capypara/db`，两边不自动互通。
 
 桌面版不参与 uTools 的云同步，所以跨设备的那部分只在 uTools 版之间流转。
 

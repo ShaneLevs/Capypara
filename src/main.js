@@ -9,6 +9,7 @@ import { installLocale } from './composables/useLocale'
 import { installAppearance } from './composables/useAppearance'
 import { installUnitFormat } from './composables/useUnitFormat'
 import { loadModelCatalog } from './utils/modelCatalogState'
+import { installNetworkPrefs } from './composables/useNetworkPrefs'
 
 // 禁用整个应用的默认右键菜单：桌面版 WKWebView 与 uTools 宿主会弹出
 // 「Reload / Inspect Element」等调试项，应用内不需要。捕获阶段拦下所有元素。
@@ -18,6 +19,7 @@ window.addEventListener('contextmenu', (e) => e.preventDefault(), true)
 installLocale()
 installAppearance()
 installUnitFormat()
+installNetworkPrefs()
 
 // 模型目录（预设 + 品牌图标）不在包内：启动时从 preload 缓存取一份灌入渲染层，
 // 没拉到数据时界面暂时无图标，拿到后靠版本号自动补上，不阻塞首帧。

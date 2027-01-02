@@ -12,6 +12,7 @@ const path = require("node:path");
 const legacy = require("./legacy");
 const { t } = require("./i18n");
 const { guardedRequest } = require("./net-guard");
+const networkPrefs = require("./network-prefs");
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 const BUNDLE_SCHEMA = 1;
@@ -196,6 +197,9 @@ const refreshModelCatalog = (opts = {}) => {
 
 // 启动/进插件时触发：距上次成功拉取不足 24 小时直接跳过。失败只记日志，不阻塞启动。
 const maybeRefreshModelCatalog = () => {
+  // 设置页关闭自动更新后，启动 / 窗口重新可见都不再主动请求 models.dev；
+  // 手动「拉取最新数据」仍走 refreshModelCatalog({ force: true })。
+  if (!networkPrefs.getPrefs().autoModelCatalog) return Promise.resolve(null);
   // 测试进程（tests/ 下的冒烟脚本）禁止真实出站：手动拉取在测试里走注入 fetcher。
   const underTests = /(?:^|\/)tests?\//.test(String(process.argv[1] || "").replace(/\\/g, "/"));
   if (process.env.CAPYPARA_NO_MODEL_CATALOG_REFRESH || underTests) return Promise.resolve(null);

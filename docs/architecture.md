@@ -19,7 +19,7 @@ docs/         # 架构文档
 
 - **`src/`** — 渲染层。`main.js`/`App.vue` 入口；`i18n/` 语言解析与 vue-i18n 实例，`composables/useAppearance.js` 解析外观（跟随系统/浅色/深色），`composables/useLocale.js` 管理语言；`Switch/<app>/` 每个应用（claude / opencode / pi / omp / codex / kimi / minimax / qoder / zcode / hermes / dsh / grok / cline / commandcode / common 通用配置）一个子目录，内含 ConfigView / McpView / SkillView / PluginView / UsageView / TasteView 视图（按应用能力取舍，TasteView 目前仅 Command Code 使用）与同名 `styles/`；`components/` 跨应用共享组件（MCP/Skill 卡片弹窗、外观设置等）；`composables/` 共享逻辑（应用上下文、配置切换/导入导出、Skill 安装等）。
 - **`shared/i18n/`** — 中英文案单一事实来源（按域拆 JSON）。Vue 通过 `src/i18n/index.js` 的 `import.meta.glob` 合并；preload 通过 `services/i18n.js` 按 `__dirname` 读取随包 `shared/i18n`（开发时回退仓库 `shared/`）；Rust 通过 `src-tauri/src/i18n.rs` 的 `include_str!` 读 `native.json`。
-- **`public/preload/`** — Node 敏感操作全部在这里：`services.js` 组装暴露为 `window.services`，具体实现在 `services/` 下按应用/职责分模块，包括各 Agent、config / common / mcp / skills / plugins / dispatch / autoroute / subscriptions / browser-cookies / sqlite-query / commands / usage / crypto / db / portable-docs / portable-sanitize / sync-manifest / legacy / i18n 等。`api-manifest.js` 是 `window.services` 的静态允许清单，`renderer-db.js` 按业务文档 ID 白名单收窄 `window.capyparaDb`。preload 以源码模块发布：`services.js` 是入口，`services/`（含 `usage-worker.js`）、随包 `node_modules/` 与 `shared/i18n/` 一起复制；uTools 输出到 `dist/preload/`，桌面版输出到 `dist-app/preload-desktop/` 供 sidecar 组装，两个发行版不共用 preload 目录。只有 `panel-bridge.js` 由 esbuild 独立打包。preload 依赖清单在 `public/preload/package.json`。
+- **`public/preload/`** — Node 敏感操作全部在这里：`services.js` 组装暴露为 `window.services`，具体实现在 `services/` 下按应用/职责分模块，包括各 Agent、config / common / mcp / skills / plugins / dispatch / autoroute / subscriptions / browser-cookies / sqlite-query / commands / usage / crypto / db / portable-docs / portable-sanitize / sync-manifest / legacy / i18n 等。`api-manifest.js` 是 `window.services` 的静态允许清单，桌面专属项（如 `pickSubscriptionCookieDir`）放在 `api-manifest-desktop.js`，uTools 构建排除该文件；`renderer-db.js` 按业务文档 ID 白名单收窄 `window.capyparaDb`。preload 以源码模块发布：`services.js` 是入口，`services/`（含 `usage-worker.js`）、随包 `node_modules/` 与 `shared/i18n/` 一起复制；uTools 输出到 `dist/preload/`，桌面版输出到 `dist-app/preload-desktop/` 供 sidecar 组装，两个发行版不共用 preload 目录。只有 `panel-bridge.js` 由 esbuild 独立打包。preload 依赖清单在 `public/preload/package.json`。
 - **`desktop/`** — 仅桌面版。`sidecar/server.js` 把源码模块形态的 preload 以回环 HTTP 服务暴露；`sidecar/utools-shim.js` 在 Node 里实现最小 uTools API 面；`bridge/window-shim.js` 构建时注入渲染层，提供 `window.utools` / `window.services`；`guide.html` 是启动失败引导页（提示没找到 Node，或 sidecar 起不来——原因由 Rust 注入 `window.__CC_GUIDE__` / `window.__CC_FAIL__`）。
 - **`src-tauri/`** — 仅桌面版的 Rust 外壳：Node 运行时探测、sidecar 生命周期、托盘、窗口主题；`i18n.rs` 负责托盘/引导页文案，语言偏好通过 sidecar RPC 先取 nativeId 再读 `locale_<nativeId>`（旧共享档作回退）。
 
@@ -89,7 +89,7 @@ docs/         # 架构文档
 - 启动时如果本地库有 `ccswitch_` / `ccconfig_` / `agentdeck_` 旧 ID 且没有 `utools_local_migrate_v1` 标记，就用 `db-migrate` 的 `localOnly` 模式迁移一次（只走 local-db，不经过 split 视图），随后 `repairDocFileNames`，成功后写标记；没有旧 ID 只写标记。迁移后仍残留旧 ID 时不写标记，下次启动重试。
 - `services/db.js` 在 split 模式下按 `portable-docs.js` 分流：
   - 可移植文档（`common_providers`、`common_mcp`、`extra_field_keys`、`group_order`、`config_*`）直接读写 `utools.db`。读取时用宿主 `sync_key` 把镜像的 `s1:` 敏感字段还原成本地形态（API Key 用本机 `crypto.key` 加密，headers/env 等还原为明文）；写入时用同一把 `sync_key` 加密成镜像，带当前 `_rev` 写入。`sync_key` 缺失时写入会创建 `{ key: 64 位 hex }` 文档。
-  - 本地专属文档（订阅凭证、用量统计/缓存、偏好、`runtime_id`、网关配置等）只写 `~/.capypara/db`，不参与 uTools 同步；桌面版与 uTools 共享这批数据。
+  - 本地专属文档（订阅凭证、用量统计/缓存、偏好、`runtime_id`、网关配置、`network_prefs_<nativeId>` 自动刷新偏好等）只写 `~/.capypara/db`，不参与 uTools 同步；桌面版与 uTools 共享这批数据。
 - `allDocs()` 合并本地专属文档与宿主可移植文档，并过滤 `sync_manifest` / `sync_key` / 旧导入标记 / `utools_local_migrate_v1` 等记账文档。
 - 模型目录缓存仍放 `~/.capypara/cache/model-catalog`（或 `CAPYPARA_DATA_DIR` 覆盖），与本地库无关；它是派生缓存，丢了可重新拉取。
 - 本地库初始化失败时，可移植文档仍可从 `utools.db` 读写；本地专属文档读视为不存在、写入抛 `local_db_unavailable`（订阅保存转 UI 提示，缓存跳过，worker 重放排除）。
@@ -126,7 +126,7 @@ Claude:
 
 通用配置（跨 agent 主数据）:
   供应商/模型主数据 → 本地数据库（common_providers，API Key 加密）
-    模型预设 → 不随包分发：preload 的 model-catalog 服务每日从 models.dev 拉 catalog.json，
+    模型预设 → 不随包分发：preload 的 model-catalog 服务按 24 小时节流（可关闭）从 models.dev 拉 catalog.json，
       经 shared/modelBrands/catalogBuild.cjs（与 scripts/update-model-presets.mjs 共用同一份加工逻辑）
       生成后缓存到 ~/.capypara/cache/model-catalog/catalog.json（原子替换，失败保留上一份）；
       canonical 模型为主键，价格/推理档位/capabilities 取自渠道数据；OpenCode 的 -free 渠道 ID 与
@@ -146,8 +146,11 @@ Claude:
       判定规则同目录存放（brandMatch.cjs / modelPresetMatch.cjs / resolve.cjs，CommonJS，
       构建时只把 *.cjs 与 modelLogos/ 复制到 dist/preload/shared/modelBrands，不带数据 JSON）：
       渲染层经 src/utils/modelCatalogState.js 启动时及主窗口每次重新可见时取缓存整包灌入（版本 ref 驱动重算；
-      可见时另触发 preload 按每日间隔检查更新，拉到新数据再灌入；打开时发现从未拉到过则立即强制拉取一次，
-      不等每日检查；设置页「通用」打开时同样会静默补拉），
+      可见时另触发 preload 按 24 小时间隔检查更新，拉到新数据再灌入；打开时发现从未拉到过则立即强制拉取一次，
+      不等每日检查；设置页「同步与数据」打开时同样会静默补拉，自动更新关闭时改为只读缓存 / 手动拉取）。
+      自动刷新偏好由 services/network-prefs.js 保存在本地库 `network_prefs_<nativeId>`，
+      设置页「同步与数据 → 网络访问」提供「自动更新模型目录」「自动刷新订阅用量」两个开关；
+      preload 的 maybeRefreshModelCatalog、渲染层窗口可见检查、订阅页首屏/页签切换与托盘展开都先读这个偏好。
       preload 与托盘面板经 public/preload/services/model-brands.js 直读同一份缓存文件，
       缓存刷新后核心失效重建。**模型图标的归属是模型自己的属性**：modelBrandFor(id) 不接收
       供应商，先查预设表、再查上面那张索引，同一个模型挂官方 / 中转 / 本地网关下结论一致；
@@ -277,7 +280,10 @@ Claude:
           （Pi 的 parseChunkUsage 算 input = prompt_tokens - cached - cache_write，漏回填就把未缓存输入报成全部）
         Responses 入站：input_tokens = 含缓存总量，明细放 input_tokens_details.*（同 Chat）
         任何一处丢掉输入或缓存字段，客户端 SDK 回写整条 usage 时会把 token / 缓存抹成 0
-      同协议直通：流式扫原始 SSE、非流式扫整段 JSON（scanUsageFromText 取各字段最大值，语义归一与 normalizeUsage 一致）
+      同协议直通：流式扫原始 SSE、非流式扫整段 JSON（scanUsageFromText 取各字段最大值，并按直通协议
+        判定 raw input 是否已含缓存：OpenAI Chat/Responses 即使响应里同时出现 Anthropic 风格的
+        cache_read_input_tokens，也先扣缓存再单列，不能把它再当未缓存输入加一次；Anthropic Messages
+        不扣减；语义归一与 normalizeUsage 一致）
         OpenAI Chat 同协议直通流式：上游（wylon / DeepSeek 等）只在请求带 stream_options.include_usage 时
           才在末帧下发 usage → 客户端没要时由网关注入该字段（已有 stream_options 则合并），并用
           stream.js 的 createUsageChunkStripper 把多出来的 choices:[] + usage 帧滤掉（与 model 改写 /
@@ -549,7 +555,9 @@ DSH（DeepSeek Harness）:
   使用统计：<DSH_HOME>/sessions/<项目目录>/<会话目录>/session[.vN].jsonl[.zstd]（同目录多世代取版本最高者；明文 .jsonl 与
     项目目录直放日志的老布局兼容）：
       日志是多帧拼接的 zstd 容器（每次追加写一个新帧），scanZstdFrames 结构扫描帧边界后用 fzstd 逐帧解压；
-      计费口径对齐 DSH 的 tokenUsage 投影：assistant/message 与 assistant/attempt 的用量都计入
+      assistant/message 与 assistant/attempt 的取数 / 槽位语义对齐 DSH 的 tokenUsage 投影：
+      两类事件的用量都计入（官方 tokenUsage 不跳过 fork 继承前缀也不计 compaction；全局统计
+      为避免 fork 重复计而跳过继承前缀，并把真实计费的 compaction/summary 单独计入）
       （data.usage 的 inputTokens/outputTokens/cacheReadTokens/cacheWriteTokens + 事件 time；
       attempt 的 usage 在 data.stream 最后一个 usage chunk，模型取最近一条 request/context，没有 model 字段；
       同一 turn/step 的后续样本替换前一份，attempt stream 出现 finish 或 llm/retry-started 会关闭槽位，
@@ -560,13 +568,19 @@ DSH（DeepSeek Harness）:
       口径：输入 = inputTokens + cacheReadTokens + cacheWriteTokens（含缓存），输出 = outputTokens；
       day.inputTokens 含缓存（页面日期筛选直接取该字段），day.models[].inputTokens 为未缓存输入（页面在模型维度
       自行叠加 cacheRead/cacheCreation），summary.inputTokens = 总 - 输出
-      缓存：signature = 日志数:总字节:最新 mtime → 本地数据库（dsh_usage_cache_<nativeId>），
-      页面保活（isTabVisited + v-show）不重复拉取，点刷新也走签名校验、日志有变化才重新全量解析
+      缓存：signature = 日志数:总字节:最新 mtime，缓存文档另带结构版本（cacheVersion=2）→ 本地数据库
+      （dsh_usage_cache_<nativeId>），旧版本缓存直接失效重算；页面保活（isTabVisited + v-show）
+      不重复拉取，点刷新也走签名校验、日志有变化才重新全量解析
       历史落库：每日聚合落 agent_usage_dsh_<nativeId>（与「通用」统计页同源，不另存一份），
       文档同时保留 sessionDays（会话 → 日期 → 用量）；读取时按会话合并（同一会话/日期取较大值）后重算 days：
       旧会话日志被清理/压缩后历史不缩水，同一天新增的其它会话也能累加；旧档只有天级 days 时首次迁移用
-      历史日总量减去当前同日总量，余量记入 __legacy__ 合成会话；模型键旧 provider 前缀只在一次性迁移时
-      剥离（modelKeyVersion=2），之后保留真实带 / 的模型名；日志全没了则直接回放历史档
+      旧版口径（assistant/message 的 data.usage，含 fork 继承前缀）还原旧档 updatedAt 时已计入的当日用量，
+      只把旧档多出来的部分记入 __legacy__ 合成会话（historyVersion=3）；不能拿新口径当日总量去减，
+      否则旧版 fork 重复计数会被当成历史保留。快速历史路径（readDshUsageFromHistory）只读不迁移，
+      避免旧档当日总量先被写成 __legacy__、随后全量重算再叠加当前会话而翻倍；e6e3239 写出的
+      无 historyVersion 的 sessionDays 会在下次全量读取时按旧版口径修正 __legacy__。
+      模型键旧 provider 前缀只在一次性迁移时剥离（modelKeyVersion=2），之后保留真实带 / 的模型名；
+      日志全没了则直接回放历史档
 
 Grok Build（xAI 官方编码 CLI，命令 `grok`）:
   ~/.grok/config.toml（GROK_HOME 优先，默认 ~/.grok）→ smol-toml 读写（解析失败抛错阻断写回；Grok 自身也不覆盖无法解析的配置）
@@ -778,9 +792,9 @@ Open Design 没有可复用的 API Key，只能读取浏览器会话 Cookie；Op
 
 宿主分层（构建期分离）：
   - 共享 `subscriptions.js` 只保留凭证存储、刷新与适配器；采集能力通过 `setCaptureProvider()` 注入。
-  - 桌面版：`subscription-capture-desktop.js` + `browser-cookies.js` / `browser-localstorage.js` + `cookie-worker.js` / `localstorage-worker.js`。桌面 sidecar 在 `services.js` 装载后注册 provider，并补挂 `pickSubscriptionCookieDir`；行为与改造前一致。
+  - 桌面版：`subscription-capture-desktop.js` + `browser-cookies.js` / `browser-localstorage.js` + `cookie-worker.js` / `localstorage-worker.js`。桌面 sidecar 在 `services.js` 装载后注册 provider，并补挂 `pickSubscriptionCookieDir`（目录选择与 `customDirs` 白名单校验都在桌面 provider 里，共享层只负责透传）；行为与改造前一致。
   - uTools 版：`subscription-capture-utools.js`。用 `utools.ubrowser` 打开插件登录窗口，按适配器声明的域名 / Cookie 名 / localStorage 键读取；不包含桌面浏览器模块，也不暴露目录选择。
-  - `vite.config.js` 的 `copyPreloadSource()` 在 `!IS_APP` 时删除上述桌面专属文件，并在构建末尾断言它们没有进入 `dist/preload/services`。
+  - `vite.config.js` 的 `copyPreloadSource()` 在 `!IS_APP` 时删除上述桌面专属文件与 `api-manifest-desktop.js`，并在构建末尾断言它们没有进入 `dist/preload/services`。
 
 ```
 桌面版 Cookie 来源（public/preload/services/browser-cookies.js）—— 浏览器清单**不是白名单**，只是加速表：
@@ -1064,7 +1078,7 @@ uTools 登录窗口来源（public/preload/services/subscription-capture-utools.
       每张卡片右上角有手动刷新（refreshSubscription 单条，绕过 5 分钟节流），失败只短暂提示、保留缓存；
       刷新失败保留缓存，不打扰用户
   两个界面同源（同一份 `subscriptions_<nativeId>`），但**视图各自持有内存副本**：
-      托盘每次展开都重读库；只有切到「用量」页签（或展开时正停在该页签）才按 5 分钟节流打一次接口，网关页签不发起订阅请求；订阅页保持挂载（v-if + v-show），所以必须在
+      托盘每次展开都重读库；只有切到「用量」页签（或展开时正停在该页签）才按 5 分钟节流打一次接口，网关页签不发起订阅请求；关闭「自动刷新订阅用量」后，展开 / 切页签只读缓存，手动刷新按钮仍可用。订阅页保持挂载（v-if + v-show），所以必须在
       「页签变可见 / 窗口重新聚焦或可见」时重读库（只读，不联网），否则会出现「托盘已刷新、
       页面还是旧值」。只有首次挂载才按 5 分钟节流打一次接口。
   冒烟测试：node tests/smoke-subscriptions.cjs（不联网，覆盖存储脱敏/托盘数据/窗口与倒计时换算）；
@@ -1076,7 +1090,7 @@ uTools 登录窗口来源（public/preload/services/subscription-capture-utools.
 
 ### uTools 快捷面板（方案 B）
 
-- 共享静态页 `shared/panel/panel.html` 同时服务桌面托盘与 uTools 快捷面板：构建时分别生成 `dist-app/tray.html` 与 `dist/panel.html`。页面只通过 `window.ccPanelAdapter` 访问 `rpc / invokeAction / reportHeight / ready / i18n / locale / statsUnit / diag`；桌面适配层 `shared/panel/desktop-adapter.js` 内联进 `tray.html`，uTools 适配层由 `dist/preload/panel-bridge.js` 在自定义窗口 preload 中注入。uTools 专属能力都走同一个适配层（例如拖动窗口的 `dragWindow`），页面用 `html.cc-panel-utools` 类控制只在 uTools 窗口出现的元素。
+- 共享静态页 `shared/panel/panel.html` 同时服务桌面托盘与 uTools 快捷面板：构建时分别生成 `dist-app/tray.html` 与 `dist/panel.html`。页面只通过 `window.ccPanelAdapter` 访问 `rpc / invokeAction / reportHeight / ready / i18n / locale / statsUnit / diag`；桌面适配层 `shared/panel/desktop-adapter.js` 内联进 `tray.html`，uTools 适配层由 `dist/preload/panel-bridge.js` 在自定义窗口 preload 中注入。uTools 专属能力都走同一个适配层（例如拖动窗口的 `dragWindow`），页面用 `html.cc-panel-utools` 类控制只在 uTools 窗口出现的元素。面板 reload 时会通过 `getNetworkPrefs` 读取「自动刷新订阅用量」偏好，关闭后自动刷新跳过、手动按钮仍保留。
 - 入口是动态功能 `quickPanel`（`Capypara 面板` / `快捷面板`），由 `commands.js` 按 uTools 能力检测重放；`mainHide: true` 用于全局快捷键等入口，指令名与描述随语言切换重放。打开方式只有 uTools 指令与在该指令上配置的全局快捷键，设置页不提供额外入口。
 - 主窗口 preload 的 `services/panel.js` 用 `utools.createBrowserWindow()` 创建约 400px 的无边框置顶窗口；`show: false` 后在加载回调里显示，按光标所在显示器工作区定位，内容通过 `reportHeight` 调 `win.setSize()`。入口触发时先 `hideMainWindow(false)`。窗口常驻置顶（`setAlwaysOnTop(true, 'floating')`）并跟随所有工作区（`setVisibleOnAllWorkspaces`，含全屏应用）；页面不做失焦收起。同一入口再次触发（快捷键 / 搜索指令）是开关语义：面板可见时关闭，不可见时重新显示并聚焦。- uTools 的 `onPluginEnter` 是**单回调槽位**，后注册会覆盖先注册。快捷面板入口因此同时挂在 preload 的统一回调（`services.js` 里与 `syncLifecycle` 共用一个注册）和页面 `App.vue` 的 `onPluginEnter` 上：页面把每次 enter 交给 `window.services.handleQuickPanelEnter()` 判定并转回 preload，避免任一注册顺序把面板入口顶掉。`quickPanel` 不属于主窗口路由，主窗口收到该入口时保持空白并立即隐藏，不再渲染「通用配置」。
 - 自定义窗口不加载 `services.js`，避免重复初始化共享 DB / 网关。`panel-bridge.js` 通过 `utools.sendToParent()` 把白名单服务调用和动作发到主窗口 preload，主窗口用 `ipcRenderer.on()` 接收、用 `win.webContents.send()` 回传 JSON 安全结果；`getPanelContext` 返回本机语言、统计单位和 `native.json` 的 tray 文案。

@@ -12,6 +12,7 @@ import {
 } from "tdesign-icons-vue-next";
 import { useAppContext } from "../../composables/useAppContext";
 import { usePageRefresh } from "../../composables/usePageRefresh";
+import { isAutoSubscriptionRefreshEnabled } from "../../composables/useNetworkPrefs";
 import "./styles/SubscriptionsView.css";
 
 const { t } = useI18n();
@@ -21,6 +22,8 @@ const { t } = useI18n();
 const props = defineProps({
   activeTab: { type: String, default: "config" },
 });
+// 构建期常量：uTools 构建会裁掉本机浏览器目录选择这段桌面专属界面。
+const isDesktopBuild = __CAPYPARA_TARGET_APP__;
 
 // 「订阅」：用户手动添加已订阅的第三方服务（目前是 open-design），插件用自己的登录态查用量。
 // getSubscriptions() 返回的快照不含 Cookie 原文；Cookie 由 preload 从本机浏览器读一次、
@@ -693,21 +696,25 @@ watch(
 );
 
 // 让用户手选浏览器数据目录（预置到 formDirs，读 Cookie 时优先用它）
-const pickDir = async () => {
-  try {
-    const res = (await window.services.pickSubscriptionCookieDir()) || {};
-    if (res.canceled) return;
-    if (!res.ok) {
-      MessagePlugin.error(t(`commonApp.subscription.${res.error === 'no_cookie_db' ? 'dirInvalid' : 'dirPickFailed'}`));
-      return;
+// 仅桌面版构建包含这段逻辑；uTools 版没有本机目录选择能力，编译期整段裁掉。
+let pickDir = null;
+if (__CAPYPARA_TARGET_APP__) {
+  pickDir = async () => {
+    try {
+      const res = (await window.services.pickSubscriptionCookieDir()) || {};
+      if (res.canceled) return;
+      if (!res.ok) {
+        MessagePlugin.error(t(`commonApp.subscription.${res.error === 'no_cookie_db' ? 'dirInvalid' : 'dirPickFailed'}`));
+        return;
+      }
+      if (!formDirs.value.includes(res.dir)) formDirs.value = [...formDirs.value, res.dir];
+      MessagePlugin.success(t('commonApp.subscription.dirPicked', { name: res.name || res.dir, count: res.dbCount || 1 }));
+      readCookie();
+    } catch (e) {
+      MessagePlugin.error(t('commonApp.subscription.dirPickFailed'));
     }
-    if (!formDirs.value.includes(res.dir)) formDirs.value = [...formDirs.value, res.dir];
-    MessagePlugin.success(t('commonApp.subscription.dirPicked', { name: res.name || res.dir, count: res.dbCount || 1 }));
-    readCookie();
-  } catch (e) {
-    MessagePlugin.error(t('commonApp.subscription.dirPickFailed'));
-  }
-};
+  };
+}
 
 const removeDir = (dir) => {
   formDirs.value = formDirs.value.filter((d) => d !== dir);
@@ -1253,7 +1260,11 @@ onMounted(() => {
     providers.value = [{ id: "open-design", label: "Open Design" }];
   }
   if (!consentAnswered.value) openConsent();
-  else if (consentEnabled.value) refreshNow();
+  else if (consentEnabled.value) {
+    // 自动刷新关闭时只读本地缓存，不请求各服务的用量接口；手动刷新仍可用。
+    if (isAutoSubscriptionRefreshEnabled()) refreshNow();
+    else loadSubscriptions();
+  }
   // 峰谷倒计时每秒走一格（纯本地计算）；到点后重读列表拿 preload 重算的 peak。
   // 10 秒足够读清「x 小时后切换」，但它同时驱动月柱状图的「今天」高亮，所以用 1 秒更跟手。
   clockTimer = window.setInterval(() => {
@@ -1754,11 +1765,11 @@ onUnmounted(() => {
                   ? t('commonApp.subscription.openLoginWindow')
                   : t('commonApp.subscription.openLogin') }}
               </Button>
-              <Button v-if="showDirPicker" size="small" variant="outline" @click="pickDir">
+              <Button v-if="isDesktopBuild && showDirPicker" size="small" variant="outline" @click="pickDir">
                 <template #icon><FolderAddIcon /></template> {{ t('commonApp.subscription.dirButton') }}
               </Button>
             </div>
-            <div v-if="showDirPicker" class="subs-dirs">
+            <div v-if="isDesktopBuild && showDirPicker" class="subs-dirs">
               <div class="subs-dirs-head">
                 <span>{{ t('commonApp.subscription.dirTitle') }}</span>
                 <span class="subs-dirs-hint">{{ formDirs.length ? '' : t('commonApp.subscription.dirEmpty') }}</span>

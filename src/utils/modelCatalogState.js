@@ -3,6 +3,7 @@
 // 不再静态 import JSON 进包：所有依赖目录的查询（modelBrands / modelPresets）
 // 都先读 catalogVersion，数据灌入后版本号 +1，computed 与模板渲染自动重算。
 import { ref } from "vue";
+import { isAutoModelCatalogEnabled } from "../composables/useNetworkPrefs.js";
 
 export const catalogVersion = ref(0);
 
@@ -52,6 +53,7 @@ export const loadModelCatalog = () => {
   if (loading) return loading;
   const current = currentCatalogData();
   if (current && Date.now() - lastInstalledAt < LOAD_THROTTLE_MS) return Promise.resolve(current);
+  const autoRefresh = isAutoModelCatalogEnabled();
   loading = (async () => {
     let refreshRequested = false;
     try {
@@ -65,10 +67,12 @@ export const loadModelCatalog = () => {
         }
         // 打开时发现从未拉到过数据：立即强制拉取一次，不等启动时的每日检查。
         // preload 可能已在拉（inflight 会被复用），拉到后下面的重试循环随即取整包灌入。
-        if (!refreshRequested && typeof svc.refreshModelCatalog === "function") {
+        if (autoRefresh && !refreshRequested && typeof svc.refreshModelCatalog === "function") {
           refreshRequested = true;
           svc.refreshModelCatalog(true).catch(() => {});
         }
+        // 自动更新已关闭且本地没有缓存：不启动后台拉取，也不做无意义的空盘重试。
+        if (!autoRefresh) return null;
         if (attempt >= LOAD_RETRY_DELAYS_MS.length) return null;
         await sleep(LOAD_RETRY_DELAYS_MS[attempt]);
       }
@@ -92,6 +96,8 @@ export const syncModelCatalogOnWindowShow = () => {
   if (now - lastShowCheckAt < LOAD_THROTTLE_MS) return;
   lastShowCheckAt = now;
   loadModelCatalog();
+  // 设置页关闭「自动更新模型目录」后，窗口重新可见只读本地缓存，不再请求 models.dev。
+  if (!isAutoModelCatalogEnabled()) return;
   const svc = typeof window !== "undefined" ? window.services : null;
   if (!svc || typeof svc.refreshModelCatalog !== "function") return;
   svc

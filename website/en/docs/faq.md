@@ -69,9 +69,9 @@ Subscription credentials do not take this path; they stay encrypted locally and 
 
 ## Do uTools and desktop share the same data?
 
-Yes. Both read and write `~/.capypara/`, including the provider inventory, Claude config sets, usage aggregates and subscriptions.
+Local-only data is shared: both read and write `~/.capypara/`, including usage aggregates, subscription credentials, preferences and gateway config.
 
-On first load, the uTools build imports data the old plugin kept in the uTools host database into that shared directory. The import is idempotent and does not duplicate records.
+Portable config (provider and model inventory, shared MCP, Claude config sets, group order, custom field names) lives directly in the uTools database in the plugin and syncs with your uTools account, while the desktop app keeps it in `~/.capypara/db`; the two do not merge automatically.
 
 The desktop build does not take part in uTools cloud sync, so cross-device movement happens only between uTools installs.
 

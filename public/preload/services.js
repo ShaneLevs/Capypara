@@ -149,6 +149,7 @@ const agentInfo = require("./services/agent-info");
 const panel = require("./services/panel");
 const panelSupport = require("./services/panel-support");
 const modelCatalog = require("./services/model-catalog");
+const networkPrefs = require("./services/network-prefs");
 
 const {
   readClaudeSettings,
@@ -251,6 +252,8 @@ window.services = {
   getModelCatalogData: modelCatalog.getModelCatalogData,
   refreshModelCatalog: (force) => modelCatalog.refreshModelCatalog({ force: !!force }),
   getModelCatalogStatus: modelCatalog.getModelCatalogStatus,
+  getNetworkPrefs: networkPrefs.getPrefs,
+  setNetworkPrefs: networkPrefs.setPrefs,
   // 一次性数据迁移（旧命名 ccswitch → capypara）：装载期已自动跑过，暴露出来供调试/测试手动触发
   migrateLegacyData: dbMigrate.migrateLegacyData,
   getLocale: i18n.getLocale,
@@ -960,8 +963,8 @@ window.services = {
   // ==================== Agent 安装状态 / CLI 版本（设置 → Agent 显示） ====================
   getAgentInstallInfo: agentInfo.getAgentInstallInfo,
 
-  // ==================== 订阅用量（读本机浏览器登录态查第三方套餐用量） ====================
-  // 页面只拿到授权状态与用量结果；浏览器凭证探测只回状态（不返回 Cookie / token 明文），
+  // ==================== 订阅用量（读取站点登录态查第三方套餐用量） ====================
+  // 页面只拿到授权状态与用量结果；登录态探测只回状态（不返回 Cookie / token 明文），
   // 真正的读取与落盘都留在 subscriptions 受控模块内部完成。
   getSubscriptionProviders: subscriptions.getProviders,
   getSubscriptionConsent: subscriptions.getSubscriptionConsent,
@@ -975,10 +978,10 @@ window.services = {
   refreshSubscriptions: subscriptions.refreshAll,
   reloginSubscription: subscriptions.reloginSubscription,
   probeSubscriptionCookie: subscriptions.probeCookie,
-  // 平台登录态 / 浏览器 localStorage 凭证探测：只返回是否命中与浏览器名，不返回明文
+  // 平台登录态 / localStorage 凭证探测：只返回是否命中与来源名，不返回明文
   probeSubscriptionPlatformToken: subscriptions.probePlatformToken,
-  // 浏览器清单之外的兜底：让用户手选浏览器数据目录（返回校验结果，UI 存进 cookieDirs）
-  // 桌面专属；uTools 版没有本机浏览器目录可选，因此不在共享出口里。
+  // 桌面专属的目录选择接口由 sidecar 在装载后单独挂载（见 api-manifest-desktop.js），
+  // uTools 版没有本机浏览器目录可选，因此不在共享出口里。
   openSubscriptionLogin: subscriptions.openLogin,
   getSubscriptionCaptureCapabilities: subscriptions.getCaptureCapabilities,
   // 余额型卡片翻月：只拉指定月份的每日金额（当前月之外的月份按需请求）
