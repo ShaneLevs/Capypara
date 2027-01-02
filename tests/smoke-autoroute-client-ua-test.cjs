@@ -1,7 +1,6 @@
-// 网关「最近请求」来源标签冒烟测试：node tests/smoke-autoroute-client-ua-test.cjs（仓库根目录运行）
-// 回归背景：认不出的 User-Agent 以前一律按 "/" 截断（以为是版本号），
-// `ShaneLevs/GoodJob` 被截成 `ShaneLevs`。产品名自带斜杠时必须整段保留，
-// 只有斜杠后确实是版本号（`Mozilla/5.0`、`curl/8.7`）才去掉。
+// 网关「最近请求」来源冒烟测试：node tests/smoke-autoroute-client-ua-test.cjs（仓库根目录运行）
+// 来源就是原始 User-Agent，preload 不改写、不折叠（旧行为会映射成 Claude Code / DSH 等标签）；
+// Agent 图标由渲染层按关键词匹配（src/utils/sourceIconMatch.js），与展示文本无关。
 const http = require('node:http')
 const net = require('node:net')
 
@@ -137,22 +136,23 @@ const waitClient = async () => {
   configure(port, upstream.address().port)
   await autoroute.startAutoRoute()
 
-  console.log('来源标签')
+  console.log('来源 = 原始 UA（不改写）')
   const cases = [
-    // 产品名自带斜杠：整段保留（本次回归点）
+    // 产品名自带斜杠：原样保留
     ['ShaneLevs/GoodJob', 'ShaneLevs/GoodJob'],
-    // 斜杠后是版本号：去掉版本
-    ['Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)', 'Mozilla'],
-    ['curl/8.7.1', 'curl'],
-    ['GoodJob/v1.2.0', 'GoodJob'],
-    // 已接入 Agent：折叠成统一展示名
-    ['claude-cli/1.0.0 (external, cli)', 'Claude Code'],
-    ['pi', 'Pi Agent'],
-    ['pi/0.12.3', 'Pi Agent'],
-    ['codex_cli_rs/0.50.0', 'Codex'],
-    // DSH（DeepSeek Harness）实际 UA：deepseek-harness/<版本>，带不带注释都应识别
-    ['deepseek-harness/0.0.1', 'DSH'],
-    ['deepseek-harness/0.0.1 (+https://github.com/deepseek-ai)', 'DSH'],
+    // 浏览器 UA：不再截成 Mozilla
+    ['Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)', 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)'],
+    // 命令行的 curl：不再去掉版本号
+    ['curl/8.7.1', 'curl/8.7.1'],
+    ['GoodJob/v1.2.0', 'GoodJob/v1.2.0'],
+    // 已接入 Agent：不再折叠成展示名
+    ['claude-cli/1.0.0 (external, cli)', 'claude-cli/1.0.0 (external, cli)'],
+    ['pi', 'pi'],
+    ['pi/0.12.3', 'pi/0.12.3'],
+    ['codex_cli_rs/0.50.0', 'codex_cli_rs/0.50.0'],
+    // DSH（DeepSeek Harness）实际 UA：原样保留，图标靠 deepseek 关键词匹配
+    ['deepseek-harness/0.0.1', 'deepseek-harness/0.0.1'],
+    ['deepseek-harness/0.0.1 (+https://github.com/deepseek-ai)', 'deepseek-harness/0.0.1 (+https://github.com/deepseek-ai)'],
     // 没有 UA：不展示来源
     ['', ''],
   ]
@@ -160,7 +160,7 @@ const waitClient = async () => {
     const response = await post(port, ua)
     ok(response.status === 200, `请求成功（UA: ${ua || '空'}）`, `status=${response.status}`)
     const client = await waitClient()
-    ok(client === expected, `来源标签应为「${expected}」`, `实际「${client}」`)
+    ok(client === expected, `来源应为原始 UA「${expected}」`, `实际「${client}」`)
   }
 
   await autoroute.stopAutoRoute()

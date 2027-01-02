@@ -5,7 +5,8 @@ import { ref, computed, watch, nextTick, onMounted, onUnmounted } from "vue";
 import { useI18n } from "vue-i18n";
 import { Dialog, Button, RadioGroup, RadioButton, Tooltip, Empty } from "tdesign-vue-next";
 import { RefreshIcon } from "tdesign-icons-vue-next";
-import { AGENT_META } from "../../../composables/agentMeta";
+import { sourceIconOf } from "../../../composables/agentMeta";
+import { matchSourceIcon } from "../../../utils/sourceIconMatch";
 import { useUnitFormat } from "../../../composables/useUnitFormat";
 import BrandMark from "../../../components/BrandMark.vue";
 import AgentIcon from "../../../components/AgentIcon.vue";
@@ -53,10 +54,9 @@ const fmtPct = (ratio) => {
 const successRateText = (s) => (s && s.requests ? fmtPct((s.successes || 0) / s.requests) : "—");
 const cacheHitText = (s) => (s && s.promptTokens ? fmtPct((s.cachedTokens || 0) / s.promptTokens) : "—");
 
-const AGENT_ID_BY_LABEL = new Map(
-  Object.entries(AGENT_META).map(([id, meta]) => [meta.name.toLowerCase(), id]),
-);
-const sourceAgent = (key) => AGENT_ID_BY_LABEL.get(String(key || "").toLowerCase()) || "";
+// 来源就是原始 UA，图标按关键词匹配（`mozilla` 这类来源专用图标由 sourceIconOf 兜底）。
+const sourceAgent = (key) => matchSourceIcon(key);
+const sourceIcon = (key) => sourceIconOf(sourceAgent(key));
 const sourceLabel = (key) => (key ? key : t("commonApp.autoRoute.statsUnknownSource"));
 const providerLabel = (key) => (key ? key : t("commonApp.autoRoute.statsUnknownProvider"));
 const modelLabel = (key) => (key ? key : t("commonApp.autoRoute.statsUnknownModel"));
@@ -658,7 +658,7 @@ onUnmounted(() => {
                   <td class="ar-stats-col-name">
                     <span class="ar-stats-rank-name">
                       <template v-if="tableDimension === 'source'">
-                        <AgentIcon v-if="sourceAgent(row.key)" :src="AGENT_META[sourceAgent(row.key)].icon" :size="13" :alt="sourceLabel(row.key)" />
+                        <AgentIcon v-if="sourceIcon(row.key)" :src="sourceIcon(row.key)" :size="13" :alt="sourceLabel(row.key)" />
                         <span>{{ sourceLabel(row.key) }}</span>
                       </template>
                       <template v-else-if="tableDimension === 'provider'">
@@ -701,7 +701,7 @@ onUnmounted(() => {
           <div v-for="group in hoverRows" :key="group.key" class="ar-stats-tip-group">
             <div class="ar-stats-tip-group-head">
               <span class="ar-stats-rank-name">
-                <AgentIcon v-if="sourceAgent(group.key)" :src="AGENT_META[sourceAgent(group.key)].icon" :size="13" :alt="sourceLabel(group.key)" />
+                <AgentIcon v-if="sourceIcon(group.key)" :src="sourceIcon(group.key)" :size="13" :alt="sourceLabel(group.key)" />
                 <span>{{ sourceLabel(group.key) }}</span>
               </span>
               <span>{{ metricText(group) }}</span>

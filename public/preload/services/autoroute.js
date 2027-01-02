@@ -79,40 +79,12 @@ const gatewayAuthorized = (req, config) => {
   return a.length === b.length && crypto.timingSafeEqual(a, b);
 };
 
-// 请求来源：按客户端 User-Agent 折叠成一个短标签（Claude Code / Codex / OpenCode …），
-// 供「最近请求」第二行排查「这条是谁发的」。只做前缀识别，认不出就保留 UA 首段。
-const CLIENT_UA_LABELS = [
-  ["claude-cli", "Claude Code"],
-  ["pi", "Pi Agent"],
-  ["codex_cli", "Codex"],
-  ["codex-cli", "Codex"],
-  ["opencode", "OpenCode"],
-  ["kimi", "Kimi Code"],
-  ["minimax", "MiniMax Code"],
-  ["qoder", "Qoder"],
-  ["zcode", "ZCode"],
-  ["hermes", "Hermes"],
-  ["deepseek-harness", "DSH"],
-  ["grok", "Grok Build"],
-  ["cline", "Cline"],
-  ["command-code", "Command Code"],
-  ["commandcode", "Command Code"],
-];
-const clientLabelOf = (req) => {
+// 请求来源：原始 User-Agent 原样保留（不改写、不折叠），日志与统计的 client 字段都是它。
+// 前端按关键词（src/utils/sourceIconMatch.js）匹配 Agent 图标，与展示文本无关。
+// 空 UA 返回空串（日志行不展示来源）。
+const clientUaOf = (req) => {
   const ua = String((req.headers && req.headers["user-agent"]) || "").trim();
-  if (!ua) return "";
-  const lower = ua.toLowerCase();
-  for (const [prefix, label] of CLIENT_UA_LABELS) {
-    if (lower.startsWith(prefix)) return label;
-  }
-  // 认不出：取 UA 的产品段（第一个空白前）。版本号（`Mozilla/5.0`、`curl/8.7`）去掉，
-  // 但斜杠后不是版本号时保留整段（`ShaneLevs/GoodJob` 这种产品名自带斜杠，不能按斜杠一刀切）；
-  // 限长避免撑破日志行
-  const product = ua.split(/\s+/)[0] || "";
-  const slash = product.indexOf("/");
-  const suffix = slash >= 0 ? product.slice(slash + 1) : "";
-  const head = suffix && /^v?\d/i.test(suffix) ? product.slice(0, slash) : product;
-  return head.slice(0, 24);
+  return ua;
 };
 
 // ==================== 配置（uTools DB，按电脑隔离） ====================
@@ -1131,7 +1103,7 @@ const handleRequest = async (req, res) => {
   let liveLog = null; // 进行中的日志行：解析出目标模型时创建，finish 原地补全
   let outputTiming = null; // 本次请求的纯 Token 输出耗时（流式路径按 Token 增量时间戳累计）
   const getOutputTiming = () => outputTiming || (outputTiming = createOutputTiming());
-  const client = clientLabelOf(req); // 客户端来源标签（认不出为空串，日志行不展示）
+  const client = clientUaOf(req); // 客户端原始 User-Agent（空串不展示来源）
   // 首个输出 Token 到达时立刻写进进行中日志行，页面无需等请求结束就能看到首字耗时。
   const recordOutputTokens = (tokens) => {
     const at = Date.now();

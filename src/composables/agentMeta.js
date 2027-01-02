@@ -44,6 +44,11 @@ export const AGENT_META = {
 // 落库统计里的 agent id → 展示名（未收录的 id 原样显示，避免新增 agent 时标题消失）
 export const agentLabel = (id) => AGENT_META[id]?.name || id;
 
+// 网关来源专用图标：不属于任何 Agent（不进 AGENT_META / AGENT_ORDER，不出现在侧栏与设置），
+// 只在 UA 关键词匹配到 icon id 后取图（见 utils/sourceIconMatch.js）。
+export const SOURCE_ONLY_ICONS = { mozilla: `${ASSET_BASE}icon-mozilla.svg` };
+export const sourceIconOf = (id) => AGENT_META[id]?.icon || SOURCE_ONLY_ICONS[id] || "";
+
 // 面向「所有 agent」的选项列表（如下发到 Agent 的目标勾选）：顺序跟随传入的 agentOrder，
 // 与切换器下拉 / 左侧栏 / 设置里的排序保持一致；传入 visible（设置里的启停状态）时，
 // 隐藏的 agent 不再出现（缺键按显示处理，与 useAgentVisibility 的默认一致）。未收录的 id 跳过。

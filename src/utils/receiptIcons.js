@@ -2,12 +2,15 @@
 // 模型品牌图标来自 models.dev 目录（当前由 modelBrands 解析），没有图标时返回 null 不画。
 import rawIcons from "virtual:agent-icons";
 import { AGENT_META } from "../composables/agentMeta";
+import { matchSourceIcon } from "./sourceIconMatch";
 import { modelBrandFromName } from "./modelBrands";
 import { catalogVersion } from "./modelCatalogState";
 
 const AGENT_ID_BY_LABEL = new Map(
   Object.entries(AGENT_META).map(([id, meta]) => [String(meta.name || "").trim().toLowerCase(), id]),
 );
+// 网关来源专用图标：不在 Agent 列表里，但同样由 public/icon-*.svg 提供
+const EXTRA_SOURCE_ICONS = { mozilla: "/icon-mozilla.svg" };
 
 const ROOT_ATTR_DROP = /\s(?:xmlns(?::\w+)?|width|height|style|class|x|y|viewBox|preserveAspectRatio|xml:space)\s*=\s*["'][^"']*["']/gi;
 
@@ -150,22 +153,31 @@ export const prepareReceiptIcons = async ({ agentIds = [], modelKeys = [] } = {}
 export const resolveAgentId = (groupKind, key) => {
   const raw = String(key == null ? "" : key).trim();
   if (!raw) return "";
-  if (groupKind === "agent" && AGENT_META[raw]) return raw;
-  const byLabel = AGENT_ID_BY_LABEL.get(raw.toLowerCase());
-  if (byLabel) return byLabel;
-  const compact = raw.toLowerCase().replace(/[\s_-]+/g, "");
-  for (const [id, meta] of Object.entries(AGENT_META)) {
-    if (id.replace(/[\s_-]+/g, "") === compact) return id;
-    if (String(meta.name || "").toLowerCase().replace(/[\s_-]+/g, "") === compact) return id;
+  if (groupKind === "agent") {
+    if (AGENT_META[raw]) return raw;
+    const byLabel = AGENT_ID_BY_LABEL.get(raw.toLowerCase());
+    if (byLabel) return byLabel;
+    const compact = raw.toLowerCase().replace(/[\s_-]+/g, "");
+    for (const [id, meta] of Object.entries(AGENT_META)) {
+      if (id.replace(/[\s_-]+/g, "") === compact) return id;
+      if (String(meta.name || "").toLowerCase().replace(/[\s_-]+/g, "") === compact) return id;
+    }
+    return "";
   }
-  return "";
+  // 网关来源：日志 / 统计里存的是原始 UA，按关键词匹配图标（旧档里的展示名也能命中）
+  return matchSourceIcon(raw);
+};
+
+const iconFileOf = (iconId) => {
+  if (EXTRA_SOURCE_ICONS[iconId]) return EXTRA_SOURCE_ICONS[iconId].slice(1);
+  const iconPath = String((AGENT_META[iconId] && AGENT_META[iconId].icon) || "");
+  return (iconPath.match(/(icon-[^/?#]+\.svg)/) || [])[1] || "";
 };
 
 export const agentSvgIcon = (agentId) => {
-  if (!agentId || !AGENT_META[agentId]) return null;
+  if (!agentId || (!AGENT_META[agentId] && !EXTRA_SOURCE_ICONS[agentId])) return null;
   if (agentCache.has(agentId)) return agentCache.get(agentId);
-  const iconPath = String(AGENT_META[agentId].icon || "");
-  const file = (iconPath.match(/(icon-[^/?#]+\.svg)/) || [])[1] || "";
+  const file = iconFileOf(agentId);
   const parsed = file ? parseAgentSvg(rawIcons[`/${file}`]) : null;
   agentCache.set(agentId, parsed);
   return parsed;

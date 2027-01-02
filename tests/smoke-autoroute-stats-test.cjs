@@ -168,14 +168,14 @@ const todayKey = () => {
   ok(!!today, '今天出现在分层详情中')
   ok(today.requests === 4 && today.successes === 4, '今日总量正确')
   ok(today.promptTokens === 22 && today.outputTokens === 13, '今日 token 总量正确')
-  const claudeDay = today.sources['Claude Code']
-  const codexDay = today.sources.Codex
-  ok(claudeDay && claudeDay.requests === 3, 'Claude Code 来源聚合正确')
-  ok(claudeDay.models.m1 && claudeDay.models.m1.requests === 2, 'Claude Code / m1 正确')
-  ok(claudeDay.models.m2 && claudeDay.models.m2.requests === 1, 'Claude Code / m2 正确')
+  const claudeDay = today.sources[claude]
+  const codexDay = today.sources[codex]
+  ok(claudeDay && claudeDay.requests === 3, 'Claude 来源按原始 UA 聚合正确')
+  ok(claudeDay.models.m1 && claudeDay.models.m1.requests === 2, 'Claude / m1 正确')
+  ok(claudeDay.models.m2 && claudeDay.models.m2.requests === 1, 'Claude / m2 正确')
   ok(claudeDay.models.m1.promptTokens === 10 && claudeDay.models.m1.outputTokens === 6, 'm1 token 汇总正确')
   ok(codexDay && codexDay.requests === 1 && codexDay.models.m1.requests === 1, 'Codex / m1 正确')
-  ok(today.sources['Claude Code'].models.m2.promptTokens === 7 && today.sources['Claude Code'].models.m2.outputTokens === 4, 'm2 token 汇总正确')
+  ok(today.sources[claude].models.m2.promptTokens === 7 && today.sources[claude].models.m2.outputTokens === 4, 'm2 token 汇总正确')
 
   const nested = Object.values(today.sources).reduce((acc, s) => acc + s.requests, 0)
   const nestedByModel = Object.values(today.sources).reduce(
@@ -199,7 +199,7 @@ const todayKey = () => {
   const saved = store.get(ownDocId)
   ok(!!saved, '新档已写入本运行形态文档')
   ok(saved.days['2025-01-02'] && saved.days['2025-01-02'].requests === 3, '写入后旧日期总量未被覆盖')
-  ok(!!saved.days[todayKey()].sources['Claude Code'].models.m1, '写入后分层数据已持久化')
+  ok(!!saved.days[todayKey()].sources[claude].models.m1, '写入后分层数据已持久化')
   ok(!!saved.days[todayKey()].providers.mock.models.m1, '写入后供应商分层数据已持久化')
   ok(store.get(legacyDocId).days['2025-01-02'].requests === 3, '旧机器档保持原样')
 

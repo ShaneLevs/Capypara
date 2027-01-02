@@ -7,7 +7,8 @@
 import { computed, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
 import { Empty } from "tdesign-vue-next";
-import { AGENT_META } from "../../../composables/agentMeta";
+import { sourceIconOf } from "../../../composables/agentMeta";
+import { matchSourceIcon } from "../../../utils/sourceIconMatch";
 import { useUnitFormat } from "../../../composables/useUnitFormat";
 import BrandMark from "../../../components/BrandMark.vue";
 import AgentIcon from "../../../components/AgentIcon.vue";
@@ -45,9 +46,7 @@ const parseDate = (dateStr) => new Date(`${dateStr}T00:00:00`);
 const formatCompact = (num) => formatStat(num, { decimals: "auto", trimZero: true });
 const formatExact = (num) => (num || 0).toLocaleString(locale.value, { maximumFractionDigits: 0 });
 
-const AGENT_ID_BY_LABEL = new Map(
-  Object.entries(AGENT_META).map(([id, meta]) => [meta.name.toLowerCase(), id]),
-);
+// 来源就是原始 UA，图标按关键词匹配（`mozilla` 这类来源专用图标由 sourceIconOf 兜底）。
 const categoryLabel = (key) => {
   if (props.dimension === "source") {
     return key || t("commonApp.autoRoute.statsUnknownSource");
@@ -57,11 +56,10 @@ const categoryLabel = (key) => {
   }
   return key || t("commonApp.autoRoute.statsUnknownModel");
 };
-const sourceAgentOf = (key) => AGENT_ID_BY_LABEL.get(String(key || "").toLowerCase()) || "";
+const sourceAgentOf = (key) => matchSourceIcon(key);
 const legendIconOf = (key) => {
   if (props.dimension !== "source" || key === OTHER_KEY) return "";
-  const id = sourceAgentOf(key);
-  return id ? AGENT_META[id].icon : "";
+  return sourceIconOf(sourceAgentOf(key));
 };
 const modelMarkOf = (key) =>
   props.dimension === "model" && key !== OTHER_KEY ? modelBrandFromName(key) : null;
@@ -383,7 +381,7 @@ watch(
               <span class="ar-chart-tip-dot" :style="{ background: focusSegment.color }"></span>
               <AgentIcon
                 v-if="dimension === 'source' && focusSegment.key !== '__other' && sourceAgentOf(focusSegment.key)"
-                :src="AGENT_META[sourceAgentOf(focusSegment.key)].icon"
+                :src="sourceIconOf(sourceAgentOf(focusSegment.key))"
                 :size="14"
                 class="ar-chart-tip-mark"
                 :alt="focusSegment.label"
@@ -404,7 +402,7 @@ watch(
               <span class="ar-chart-tip-dot" :style="{ background: seg.color }"></span>
               <AgentIcon
                 v-if="dimension === 'source' && seg.key !== '__other' && sourceAgentOf(seg.key)"
-                :src="AGENT_META[sourceAgentOf(seg.key)].icon"
+                :src="sourceIconOf(sourceAgentOf(seg.key))"
                 :size="14"
                 class="ar-chart-tip-mark"
                 :alt="seg.label"

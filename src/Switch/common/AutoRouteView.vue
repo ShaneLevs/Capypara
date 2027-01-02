@@ -7,7 +7,8 @@ import { useAutoRouteStatus } from "../../composables/useAutoRouteStatus";
 import { useAgentVisibility } from "../../composables/useAgentVisibility";
 import { usePageRefresh } from "../../composables/usePageRefresh";
 import { useUnitFormat } from "../../composables/useUnitFormat";
-import { agentLabel, AGENT_META } from "../../composables/agentMeta";
+import { agentLabel, sourceIconOf } from "../../composables/agentMeta";
+import { matchSourceIcon } from "../../utils/sourceIconMatch";
 import { modelBrandFor, modelBrandFromName } from "../../utils/modelBrands";
 import { formatDuration } from "../../utils/duration";
 import ModelCascader from "../../components/ModelCascader.vue";
@@ -922,12 +923,10 @@ const logCacheHit = (log) => {
 // 没有 usage 或上游还没回 token 时只留能确定的项，避免一排 0。
 // tone 驱动第二行的配色（来源灰、输入蓝、输出橙、缓存读青、缓存写紫、命中绿），
 // 让一眼扫过去能分清单指标，而不是整行同一档灰字。
-// 来源标签与 agentMeta 里的展示名同名（preload 的 CLIENT_UA_LABELS 就是这么写的），
-// 反查一次就能给已接入的 Agent 配图标；认不出的 UA 只显示文字。
-const AGENT_ID_BY_LABEL = new Map(
-  Object.entries(AGENT_META).map(([id, meta]) => [meta.name.toLowerCase(), id]),
-);
-const logClientAgent = (label) => AGENT_ID_BY_LABEL.get(String(label || "").toLowerCase()) || "";
+// 来源就是原始 User-Agent（preload 不改写）；图标按关键词匹配（sourceIconMatch），
+// 认不出的 UA 只显示文字。图标 id 可能是 Agent id，也可能是 `mozilla` 这类独立图标。
+const logClientAgent = (ua) => matchSourceIcon(ua);
+const sourceIcon = (id) => sourceIconOf(id);
 
 const logParts = (log) => {
   const parts = [];
@@ -936,6 +935,7 @@ const logParts = (log) => {
       key: "client",
       tone: "client",
       agent: logClientAgent(log.client),
+      icon: sourceIcon(logClientAgent(log.client)),
       text: log.client,
       title: log.client,
     });
@@ -1494,8 +1494,8 @@ onUnmounted(() => {
             :title="part.title"
           >
             <AgentIcon
-              v-if="part.agent"
-              :src="AGENT_META[part.agent].icon"
+              v-if="part.icon"
+              :src="part.icon"
               :size="13"
               :alt="part.text"
               class="autoroute-log-client-icon"
