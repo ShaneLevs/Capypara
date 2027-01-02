@@ -92,7 +92,6 @@
 .hint-link:hover { opacity: 0.8; }
 .mono { font-family: 'Courier New', Courier, monospace; font-size: 12px; }
 /* 连接测试弹窗 */
-.common-test-dialog .t-dialog__body { padding-top: 8px; }
 .common-test-hint { font-size: 12px; color: var(--td-text-color-placeholder); margin-bottom: 10px; }
 .common-test-empty { padding: 16px 0; }
 .common-test-summary { font-size: 12px; color: var(--td-text-color-secondary); margin-bottom: 8px; }
@@ -211,8 +210,7 @@
 .common-batch-tag.is-existing:hover { background: transparent; }
 .common-batch-tag .model-label { min-width: 0; }
 .common-batch-existing-badge { flex: 0 0 auto; font-size: 11px; color: var(--td-text-color-placeholder); }
-/* 批量添加弹窗：收窄 body 左右 padding，让弹窗更紧凑 */
-.common-batch-dialog.t-dialog--default { padding: 20px 16px 16px; }
+/* 批量添加弹窗：页边距跟随全局弹窗规则，只去掉列表与底部按钮之间的间隔 */
 .common-batch-dialog .t-dialog__footer { padding-top: 0; }
 
 /* 「添加供应商」的 models.dev 预填下拉：名称 + 模型数，与图标同一行。 */

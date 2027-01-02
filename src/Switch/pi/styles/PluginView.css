@@ -483,12 +483,9 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-/* 详情弹窗无底部按钮：去掉空 footer 的 padding-top，底部留白收窄到 16px */
+/* 详情弹窗无底部按钮：去掉空 footer 的 padding-top（页边距跟随全局弹窗规则） */
 .pi-detail-dialog .t-dialog__footer {
   padding-top: 0;
-}
-.t-dialog.pi-detail-dialog.t-dialog--default {
-  padding-bottom: 16px;
 }
 /* 路径较长，在 meta 网格中占满整行 */
 .pi-detail-meta-dir {

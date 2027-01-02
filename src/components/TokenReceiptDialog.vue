@@ -1545,9 +1545,6 @@ const sinceHint = computed(() => detail.value.since || "");
 :global(.ar-receipt-dialog.t-dialog--default) {
   max-width: calc(100vw - 32px);
 }
-:global(.ar-receipt-dialog .t-dialog__body) {
-  padding-top: 8px;
-}
 
 .ar-receipt-setup {
   display: flex;

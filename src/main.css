@@ -85,6 +85,21 @@ body::-webkit-scrollbar {
   background-color: var(--td-gray-color-5);
 }
 
+/* ==================== 弹窗页边距统一收窄（TDesign 默认的一半） ==================== */
+/* TDesign 默认：.t-dialog--default 四边 32px（paddingTB-xxl / paddingLR-xxl），
+   .t-dialog__body 上下 16px，.t-dialog__footer 上 16px。项目内弹窗以表单和列表为主，
+   默认留白过大，这里全局按一半收窄，各视图不再逐个覆盖（fullscreen 弹窗不受影响）。 */
+.t-dialog--default {
+  padding: 16px;
+}
+.t-dialog--default .t-dialog__body,
+.t-dialog--default .t-dialog__body__icon {
+  padding: 8px 0;
+}
+.t-dialog--default .t-dialog__footer {
+  padding-top: 8px;
+}
+
 /* 模型预设匹配成功提示：各 Agent 弹窗共用，跟随 TDesign success 色。 */
 .common-preset-hint {
   display: inline-flex;

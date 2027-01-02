@@ -724,9 +724,6 @@ onUnmounted(() => {
 :global(.autoroute-stats-dialog.t-dialog--default) {
   max-width: calc(100vw - 32px);
 }
-:global(.autoroute-stats-dialog .t-dialog__body) {
-  padding-top: 8px;
-}
 
 .ar-stats-body {
   display: flex;
