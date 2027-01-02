@@ -1,17 +1,16 @@
 <script setup>
 
-import { ref, onMounted, onBeforeUnmount, computed, nextTick } from "vue";
+import { ref, onMounted, onBeforeUnmount, computed, h } from "vue";
 import { useI18n } from "vue-i18n";
 import {
-  Empty, Dialog, Button, MessagePlugin, Switch, Popconfirm, Space, Tag, Tooltip,
-  Input, Checkbox, Popup,
+  Empty, Dialog, Button, MessagePlugin, Switch, Popconfirm, Space, Tag, Tooltip, Select,
 } from "tdesign-vue-next";
 import {
-  DownloadIcon, DeleteIcon, RefreshIcon, FolderOpen1Icon, SettingIcon, AddIcon,
-  EditIcon, CloseIcon, ChevronDownIcon, SearchIcon,
+  DownloadIcon, DeleteIcon, RefreshIcon, FolderOpen1Icon, SettingIcon,
 } from "tdesign-icons-vue-next";
 import SkillInstallDialog from "../../components/SkillInstallDialog.vue";
 import SkillCard from "../../components/SkillCard.vue";
+import SkillCategoryManager from "../../components/SkillCategoryManager.vue";
 import { usePageRefresh } from "../../composables/usePageRefresh";
 import "./styles/SkillView.css";
 
@@ -92,17 +91,8 @@ const selectedSkill = ref(null);
 // 分类：按用途把 Skill 分组，可以多选；生效的是已选分类的并集（服务层物理移动 .disabled 目录）
 const categories = ref([]);
 const activeCategoryIds = ref([]);
-const categoriesEnabled = ref(false);
 const extraSkillDirs = ref([]);
 const excludedSkillDirs = ref([]);
-const showCategoryManager = ref(false);
-const draft = ref(null);
-const showCategoryPanel = ref(false);
-const pendingCategory = ref(null);
-const editingCategoryId = ref(null);
-const editingName = ref("");
-const categorySkillQuery = ref("");
-let selectionBeforeNew = "";
 
 const loadSkills = () => {
   loading.value = true;
@@ -120,14 +110,12 @@ const loadCategories = () => {
     const data = window.services.getSkillCategories();
     categories.value = Array.isArray(data?.categories) ? data.categories : [];
     activeCategoryIds.value = Array.isArray(data?.activeIds) ? data.activeIds : [];
-    categoriesEnabled.value = !!data?.enabled;
     extraSkillDirs.value = Array.isArray(data?.extraSkillDirs) ? data.extraSkillDirs : [];
     excludedSkillDirs.value = Array.isArray(data?.excludedSkillDirs) ? data.excludedSkillDirs : [];
   } catch (e) {
     console.error("加载 Skill 分类失败:", e);
     categories.value = [];
     activeCategoryIds.value = [];
-    categoriesEnabled.value = false;
     extraSkillDirs.value = [];
     excludedSkillDirs.value = [];
   }
@@ -141,29 +129,22 @@ const loadAll = () => {
 // 切回本页时自动刷新（页面用 v-show 保活，onMounted 不会再跑）
 const { autoRefreshing } = usePageRefresh("common", "skill", loadAll);
 
-const activeCategories = computed(() => {
-  const ids = new Set(activeCategoryIds.value);
-  return categories.value.filter((c) => ids.has(c.id));
-});
-
-// 触发器宽度有限：两个以内全显示，再多就只留一个并补「+N」，完整名单在 title 里
-const triggerCategories = computed(() =>
-  activeCategories.value.length <= 2 ? activeCategories.value : activeCategories.value.slice(0, 1)
+// 顶部多选：TDesign 默认 Select。选项里带 Skill 数量，选中后的标签用默认样式。
+// 选项内容走 option.content 渲染函数（Select 没有 #option 插槽），输入框里仍显示纯文本 label。
+const categoryOptions = computed(() =>
+  categories.value.map((c) => ({
+    value: c.id,
+    label: c.name,
+    content: () =>
+      h('div', { class: 'skill-category-option' }, [
+        h('span', { class: 'skill-category-option-name' }, c.name),
+        h('span', { class: 'skill-category-option-count' },
+          t('commonApp.skill.category.categoryCount', { count: c.skillDirs.length })),
+      ]),
+  }))
 );
 
-const triggerOverflowCount = computed(() =>
-  Math.max(0, activeCategories.value.length - triggerCategories.value.length)
-);
-
-// 两个标签同显时各让一半宽度，避免第二个被裁掉
-const triggerTagMaxWidth = computed(() => (triggerCategories.value.length > 1 ? 84 : 120));
-
-const activeCategoryNames = computed(() =>
-  activeCategories.value.map((c) => c.name).join(', ')
-);
-
-const categoryTagTitle = (category) =>
-  `${category.name} · ${t('commonApp.skill.category.categoryCount', { count: category.skillDirs.length })}`;
+const categoryTagProps = { maxWidth: 120 };
 
 const categoryFailureText = (applied) =>
   (applied?.failed || [])
@@ -214,18 +195,6 @@ const applyCategorySelection = (ids) => {
   }
 };
 
-// 顶部标签：点一下把该分类加入 / 移出当前选择（多选，并集生效）
-const toggleActiveCategory = (id) => {
-  const set = new Set(activeCategoryIds.value);
-  if (set.has(id)) set.delete(id);
-  else set.add(id);
-  applyCategorySelection([...set]);
-};
-
-const clearActiveCategories = () => {
-  applyCategorySelection([]);
-};
-
 // uTools 指令「分类：<名称>」（兼容旧「场景：<名称>」）进入时由 index.vue 的深链调用。
 // 把命中的分类加入当前选择，而不是整份替换，方便用指令一点点拼出并集。
 const applyCategoryFromCommand = (payload) => {
@@ -252,248 +221,11 @@ const applyCategoryFromCommand = (payload) => {
 };
 
 // ---------- 分类管理弹窗 ----------
-const cloneCategory = (category) => ({
-  id: category.id,
-  name: category.name,
-  skillDirs: [...(category.skillDirs || [])],
-});
-
-const focusCategoryNameInput = () => {
-  nextTick(() => {
-    const input = document.querySelector('.category-inline-name input');
-    if (input) {
-      input.focus();
-      input.select?.();
-    }
-  });
-};
+// 弹窗本身在 SkillCategoryManager.vue：左栏管分类、右栏管 Skill 归属，两边都即时生效。
+const categoryManagerRef = ref(null);
 
 const openCategoryManager = () => {
-  loadCategories();
-  pendingCategory.value = null;
-  editingCategoryId.value = null;
-  editingName.value = "";
-  categorySkillQuery.value = "";
-  const first = activeCategories.value[0] || categories.value[0] || null;
-  draft.value = first ? cloneCategory(first) : null;
-  showCategoryManager.value = true;
-};
-
-// 关闭弹窗视为取消：未命名的草稿不落库
-const closeCategoryManager = () => {
-  pendingCategory.value = null;
-  editingCategoryId.value = null;
-  editingName.value = "";
-  categorySkillQuery.value = "";
-};
-
-const startNewCategory = () => {
-  if (editingCategoryId.value) cancelRename();
-  if (pendingCategory.value) {
-    focusCategoryNameInput();
-    return;
-  }
-  selectionBeforeNew = draft.value?.id || "";
-  const category = { id: "", name: "", skillDirs: [] };
-  pendingCategory.value = category;
-  draft.value = category;
-  categorySkillQuery.value = "";
-  focusCategoryNameInput();
-};
-
-const cancelNewCategory = () => {
-  pendingCategory.value = null;
-  const previous =
-    categories.value.find((c) => c.id === selectionBeforeNew) ||
-    activeCategories.value[0] ||
-    categories.value[0] ||
-    null;
-  draft.value = previous ? cloneCategory(previous) : null;
-};
-
-// 回车 / 勾选 / 失焦：有名字才创建，空名字视为取消
-const commitNewCategory = () => {
-  const category = pendingCategory.value;
-  if (!category) return;
-  const name = String(category.name || "").trim();
-  if (!name) {
-    cancelNewCategory();
-    return;
-  }
-  try {
-    const result = window.services.saveSkillCategory({
-      name,
-      skillDirs: category.skillDirs,
-    });
-    pendingCategory.value = null;
-    loadCategories();
-    draft.value = cloneCategory(result.category);
-    MessagePlugin.success(t('commonApp.skill.category.saved', { name: result.category.name }));
-  } catch (e) {
-    MessagePlugin.error(e.message || t('commonApp.skill.category.nameRequired'));
-    focusCategoryNameInput();
-  }
-};
-
-// 失焦即视为确定：有名字创建，没名字取消（勾/叉只保留取消按钮）
-const onNewCategoryBlur = () => {
-  commitNewCategory();
-};
-
-const selectPendingCategory = () => {
-  if (pendingCategory.value) draft.value = pendingCategory.value;
-};
-
-const selectDraftCategory = (category) => {
-  if (editingCategoryId.value && editingCategoryId.value !== category.id) {
-    editingCategoryId.value = null;
-    editingName.value = "";
-  }
-  categorySkillQuery.value = "";
-  draft.value = cloneCategory(category);
-};
-
-const startRename = (category) => {
-  if (pendingCategory.value) cancelNewCategory();
-  draft.value = cloneCategory(category);
-  editingCategoryId.value = category.id;
-  editingName.value = category.name;
-  focusCategoryNameInput();
-};
-
-const cancelRename = () => {
-  editingCategoryId.value = null;
-  editingName.value = "";
-};
-
-const commitRename = (category) => {
-  if (editingCategoryId.value !== category.id) return;
-  const name = editingName.value.trim();
-  if (!name) {
-    cancelRename();
-    return;
-  }
-  if (name === category.name) {
-    cancelRename();
-    return;
-  }
-  try {
-    const result = window.services.saveSkillCategory({
-      id: category.id,
-      name,
-      skillDirs: category.skillDirs,
-    });
-    loadCategories();
-    if (draft.value?.id === category.id) draft.value = cloneCategory(result.category);
-    cancelRename();
-    MessagePlugin.success(t('commonApp.skill.category.saved', { name: result.category.name }));
-  } catch (e) {
-    MessagePlugin.error(e.message || t('commonApp.skill.category.nameRequired'));
-    focusCategoryNameInput();
-  }
-};
-
-// 右侧：单列清单，勾选即加入分类，位置保持不变（不拆成已加入 / 未加入两栏）
-const draftSkillSet = computed(() => new Set(draft.value?.skillDirs || []));
-
-const filteredDraftSkills = computed(() => {
-  const q = categorySkillQuery.value.trim().toLowerCase();
-  if (!q) return skills.value;
-  return skills.value.filter((s) =>
-    String(s.name || '').toLowerCase().includes(q) ||
-    String(s.dirName || '').toLowerCase().includes(q)
-  );
-});
-
-const toggleDraftSkill = (name, checked) => {
-  if (!draft.value) return;
-  const set = new Set(draft.value.skillDirs);
-  if (checked) set.add(name);
-  else set.delete(name);
-  draft.value.skillDirs = [...set];
-};
-
-const draftAllFilteredSelected = computed(
-  () => !!draft.value && filteredDraftSkills.value.length > 0 &&
-    filteredDraftSkills.value.every((s) => draftSkillSet.value.has(s.dirName))
-);
-
-// 搜索时只对当前可见项全选 / 清空
-const toggleDraftAll = () => {
-  if (!draft.value) return;
-  const set = new Set(draft.value.skillDirs);
-  if (draftAllFilteredSelected.value) {
-    filteredDraftSkills.value.forEach((s) => set.delete(s.dirName));
-  } else {
-    filteredDraftSkills.value.forEach((s) => set.add(s.dirName));
-  }
-  draft.value.skillDirs = [...set];
-};
-
-const saveDraft = (apply) => {
-  if (!draft.value) return;
-  try {
-    let categoryId = draft.value.id;
-    if (!categoryId) {
-      const name = String(draft.value.name || "").trim();
-      if (!name) {
-        MessagePlugin.error(t('commonApp.skill.category.nameRequired'));
-        focusCategoryNameInput();
-        return;
-      }
-      const created = window.services.saveSkillCategory({
-        name,
-        skillDirs: draft.value.skillDirs,
-      });
-      pendingCategory.value = null;
-      loadCategories();
-      draft.value = cloneCategory(created.category);
-      categoryId = created.category.id;
-      MessagePlugin.success(t('commonApp.skill.category.saved', { name: created.category.name }));
-    } else {
-      const current = categories.value.find((c) => c.id === categoryId);
-      const result = window.services.saveSkillCategory({
-        id: categoryId,
-        name: current?.name || draft.value.name,
-        skillDirs: draft.value.skillDirs,
-      });
-      loadCategories();
-      draft.value = cloneCategory(result.category);
-      MessagePlugin.success(t('commonApp.skill.category.saved', { name: result.category.name }));
-    }
-    loadSkills();
-    if (apply) {
-      // 勾选该分类并立即生效（若已在选择里则保持，重新并集后重放一次）
-      const next = new Set(activeCategoryIds.value);
-      next.add(categoryId);
-      applyCategorySelection([...next]);
-      showCategoryManager.value = false;
-    }
-  } catch (e) {
-    MessagePlugin.error(e.message || t('commonApp.skill.category.applyFailed', { message: '' }));
-  }
-};
-
-const removeDraftCategory = () => {
-  if (!draft.value?.id) return;
-  try {
-    window.services.deleteSkillCategory(draft.value.id);
-    loadCategories();
-    loadSkills();
-    MessagePlugin.success(t('commonApp.skill.category.deleted'));
-    const first = categories.value[0] || null;
-    draft.value = pendingCategory.value || (first ? cloneCategory(first) : null);
-    categorySkillQuery.value = "";
-    cancelRename();
-  } catch (e) {
-    MessagePlugin.error(e.message || t('commonApp.skill.category.applyFailed', { message: '' }));
-  }
-};
-
-const onGlobalKeydown = (event) => {
-  if (event.key !== "Escape" || !showCategoryManager.value) return;
-  if (pendingCategory.value) cancelNewCategory();
-  if (editingCategoryId.value) cancelRename();
+  categoryManagerRef.value?.open();
 };
 
 // 通用安装弹窗（SkillHub / 魔搭社区）
@@ -566,13 +298,10 @@ onMounted(() => {
   loadAll();
   // 桌面版托盘也能切场景：窗口重新获得焦点时刷新，避免主界面显示旧状态
   window.addEventListener('focus', loadAll);
-  // Esc 关闭弹窗前先撤销行内编辑，避免输入框 blur 把未确认的名字提交
-  window.addEventListener('keydown', onGlobalKeydown, true);
 });
 
 onBeforeUnmount(() => {
   window.removeEventListener('focus', loadAll);
-  window.removeEventListener('keydown', onGlobalKeydown, true);
 });
 </script>
 
@@ -581,83 +310,20 @@ onBeforeUnmount(() => {
     <div class="section-header">
       <span class="skill-tip">{{ t('commonApp.skill.tipPrefix') }}<span class="hint-link" @click="openCommonSkillsDir">~/.agents/skills</span>{{ t('commonApp.skill.tipSuffix') }}</span>
       <Space size="small">
-        <!-- 分类多选：输入框显示已选分类，展开后平铺展示全部标签，点标签加入 / 移出 -->
-        <Popup
+        <!-- 分类多选：默认 Select，多选即并集生效；清空 = 不限制 -->
+        <Select
           v-if="categories.length"
-          v-model:visible="showCategoryPanel"
-          trigger="click"
-          placement="bottom-left"
-          :destroy-on-close="false"
-          overlay-inner-class-name="skill-category-panel"
-          :overlay-inner-style="{ padding: '12px' }"
-        >
-          <div
-            class="skill-category-trigger"
-            :class="{ 'is-open': showCategoryPanel, 'has-selection': activeCategories.length > 0 }"
-            :title="activeCategoryNames"
-          >
-            <span v-if="!activeCategories.length" class="skill-category-placeholder">
-              {{ t('commonApp.skill.category.placeholder') }}
-            </span>
-            <div v-else class="skill-category-trigger-tags">
-              <Tag
-                v-for="category in triggerCategories"
-                :key="category.id"
-                class="skill-category-tag"
-                theme="success"
-                variant="light-outline"
-                size="small"
-                :max-width="triggerTagMaxWidth"
-                :title="categoryTagTitle(category)"
-              >
-                {{ category.name }}
-              </Tag>
-              <Tag
-                v-if="triggerOverflowCount"
-                class="skill-category-tag is-overflow"
-                theme="default"
-                variant="light"
-                size="small"
-              >
-                +{{ triggerOverflowCount }}
-              </Tag>
-            </div>
-            <ChevronDownIcon
-              class="skill-category-chevron"
-              :class="{ 'is-open': showCategoryPanel }"
-              size="16px"
-            />
-          </div>
-
-          <template #content>
-            <div class="skill-category-panel-head">
-              <span>{{ t('commonApp.skill.category.panelTitle', { count: activeCategories.length }) }}</span>
-              <Button
-                v-if="categoriesEnabled && activeCategories.length"
-                size="small"
-                variant="text"
-                @click="clearActiveCategories"
-              >
-                {{ t('commonApp.skill.category.clearActive') }}
-              </Button>
-            </div>
-            <div class="skill-category-panel-tags">
-              <Tag
-                v-for="category in categories"
-                :key="category.id"
-                class="skill-category-option"
-                :class="{ 'is-active': activeCategoryIds.includes(category.id) }"
-                :theme="activeCategoryIds.includes(category.id) ? 'success' : 'default'"
-                :variant="activeCategoryIds.includes(category.id) ? 'light-outline' : 'outline'"
-                size="small"
-                :title="t('commonApp.skill.category.tagHint', { count: category.skillDirs.length })"
-                @click="toggleActiveCategory(category.id)"
-              >
-                {{ category.name }}
-              </Tag>
-            </div>
-          </template>
-        </Popup>
+          class="skill-category-select"
+          size="small"
+          :value="activeCategoryIds"
+          :options="categoryOptions"
+          multiple
+          clearable
+          :min-collapsed-num="2"
+          :placeholder="t('commonApp.skill.category.placeholder')"
+          :tag-props="categoryTagProps"
+          @change="applyCategorySelection"
+        />
         <Button size="small" variant="outline" @click="openCategoryManager">
           <template #icon><SettingIcon /></template>
           {{ t('commonApp.skill.category.manage') }}
@@ -782,205 +448,7 @@ onBeforeUnmount(() => {
     </Dialog>
 
     <!-- 分类管理弹窗 -->
-    <Dialog
-      v-model:visible="showCategoryManager"
-      width="760px"
-      :header="t('commonApp.skill.category.managerTitle')"
-      :footer="false"
-      @close="closeCategoryManager"
-    >
-      <div class="category-manager">
-        <div class="category-manager-side">
-          <div class="category-manager-side-head">
-            <span class="category-manager-side-title">{{ t('commonApp.skill.category.listTitle') }}</span>
-            <Tooltip :content="t('commonApp.skill.category.bindingHint')" placement="top">
-              <span class="category-manager-side-hint">{{ t('commonApp.skill.category.activeHint') }}</span>
-            </Tooltip>
-          </div>
-          <div class="category-manager-list">
-            <div
-              v-for="category in categories"
-              :key="category.id"
-              class="category-manager-item"
-              :class="{ 'is-active': draft && draft.id === category.id }"
-              @click="selectDraftCategory(category)"
-            >
-              <template v-if="editingCategoryId === category.id">
-                <Input
-                  class="category-inline-name"
-                  size="small"
-                  v-model="editingName"
-                  :maxlength="30"
-                  @enter="commitRename(category)"
-                  @blur="commitRename(category)"
-                />
-                <Button
-                  class="category-inline-action"
-                  size="small"
-                  variant="text"
-                  @mousedown.prevent
-                  @click.stop="cancelRename"
-                >
-                  <template #icon><CloseIcon /></template>
-                </Button>
-              </template>
-              <template v-else>
-                <Checkbox
-                  class="category-active-check"
-                  :checked="activeCategoryIds.includes(category.id)"
-                  @click.stop
-                  @change="() => toggleActiveCategory(category.id)"
-                />
-                <span class="category-manager-name">{{ category.name }}</span>
-                <span class="category-manager-meta">
-                  <span class="category-manager-count">{{ t('commonApp.skill.category.categoryCount', { count: category.skillDirs.length }) }}</span>
-                  <Tooltip :content="t('commonApp.skill.category.rename')" placement="top">
-                    <Button
-                      class="category-edit-btn"
-                      size="small"
-                      variant="text"
-                      @click.stop="startRename(category)"
-                    >
-                      <template #icon><EditIcon /></template>
-                    </Button>
-                  </Tooltip>
-                </span>
-              </template>
-            </div>
-
-            <!-- 新建：直接在列表里以输入框维护名字，空名字取消时不落库 -->
-            <div
-              v-if="pendingCategory"
-              class="category-manager-item is-active"
-              @click="selectPendingCategory"
-            >
-              <Input
-                class="category-inline-name"
-                size="small"
-                v-model="pendingCategory.name"
-                :placeholder="t('commonApp.skill.category.namePlaceholder')"
-                :maxlength="30"
-                @enter="commitNewCategory"
-                @blur="onNewCategoryBlur"
-              />
-              <Button
-                class="category-inline-action"
-                size="small"
-                variant="text"
-                @mousedown.prevent
-                @click.stop="cancelNewCategory"
-              >
-                <template #icon><CloseIcon /></template>
-              </Button>
-            </div>
-
-            <Button
-              class="category-manager-add"
-              size="small"
-              variant="text"
-              :disabled="!!pendingCategory"
-              @click="startNewCategory"
-            >
-              <template #icon><AddIcon /></template>
-              {{ t('commonApp.skill.category.newCategory') }}
-            </Button>
-          </div>
-        </div>
-
-        <div v-if="draft" class="category-manager-detail">
-          <div class="category-manager-skills-head">
-            <div class="category-manager-skills-title">
-              <span class="category-manager-skills-name">
-                {{ draft.name || t('commonApp.skill.category.newCategory') }}
-              </span>
-              <span class="category-manager-skills-count">
-                {{ t('commonApp.skill.category.selectedSummary', { selected: draft.skillDirs.length, total: skills.length }) }}
-              </span>
-            </div>
-            <Button
-              size="small"
-              variant="text"
-              :disabled="!skills.length"
-              @click="toggleDraftAll"
-            >
-              {{ draftAllFilteredSelected ? t('commonApp.skill.category.clearAll') : t('commonApp.skill.category.selectAll') }}
-            </Button>
-          </div>
-
-          <Input
-            v-if="skills.length"
-            v-model="categorySkillQuery"
-            class="category-skill-search"
-            size="small"
-            clearable
-            :placeholder="t('commonApp.skill.category.searchPlaceholder')"
-          >
-            <template #prefixIcon><SearchIcon /></template>
-          </Input>
-
-          <div class="category-skill-box">
-            <div v-if="!skills.length" class="category-skill-empty">
-              {{ t('commonApp.skill.category.noSkills') }}
-            </div>
-            <div v-else-if="!filteredDraftSkills.length" class="category-skill-empty">
-              {{ t('commonApp.skill.category.searchEmpty') }}
-            </div>
-            <div v-else class="category-skill-list">
-              <div
-                v-for="skill in filteredDraftSkills"
-                :key="skill.dirName"
-                class="category-skill-item"
-                :class="{ 'is-selected': draftSkillSet.has(skill.dirName) }"
-                @click="toggleDraftSkill(skill.dirName, !draftSkillSet.has(skill.dirName))"
-              >
-                <Checkbox
-                  :checked="draftSkillSet.has(skill.dirName)"
-                  @click.stop
-                  @change="(val) => toggleDraftSkill(skill.dirName, val)"
-                />
-                <div class="category-skill-text">
-                  <span class="category-skill-name">{{ skill.name }}</span>
-                  <span v-if="skill.dirName !== skill.name" class="category-skill-dir">{{ skill.dirName }}</span>
-                </div>
-                <Tag size="small" variant="light" :theme="skill.enabled ? 'success' : 'default'">
-                  {{ skill.enabled ? t('common.enabled') : t('common.disabled') }}
-                </Tag>
-              </div>
-            </div>
-          </div>
-
-          <div v-if="extraSkillDirs.length || excludedSkillDirs.length" class="category-manager-hint">
-            {{ t('commonApp.skill.category.overrideHint', {
-              added: extraSkillDirs.length,
-              removed: excludedSkillDirs.length,
-            }) }}
-          </div>
-
-          <div class="category-manager-actions">
-            <Popconfirm
-              v-if="draft.id"
-              theme="danger"
-              :content="t('commonApp.skill.category.deleteConfirm')"
-              @confirm="removeDraftCategory"
-            >
-              <Button size="small" theme="danger" variant="outline">{{ t('common.delete') }}</Button>
-            </Popconfirm>
-            <div class="category-manager-actions-right">
-              <Button size="small" variant="outline" @click="saveDraft(false)">
-                {{ t('commonApp.skill.category.save') }}
-              </Button>
-              <Button size="small" theme="primary" @click="saveDraft(true)">
-                {{ t('commonApp.skill.category.saveAndApply') }}
-              </Button>
-            </div>
-          </div>
-        </div>
-
-        <div v-else class="category-manager-empty-detail">
-          {{ t('commonApp.skill.category.empty') }}
-        </div>
-      </div>
-    </Dialog>
+    <SkillCategoryManager ref="categoryManagerRef" @changed="loadAll" />
 
     <!-- 通用安装弹窗（SkillHub / 魔搭社区） -->
     <SkillInstallDialog

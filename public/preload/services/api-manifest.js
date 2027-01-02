@@ -532,6 +532,7 @@ module.exports = {
     "saveSkillCategory",
     "deleteSkillCategory",
     "setActiveSkillCategories",
+    "applyActiveSkillCategories",
     "getGatewayRouteOptions",
     "testCommonModelConnection",
     "detectAgentsConfig",

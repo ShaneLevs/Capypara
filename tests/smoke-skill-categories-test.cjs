@@ -191,6 +191,30 @@ const ghost = common.saveSkillCategory({ name: '缺件', skillDirs: ['ghost'] })
 const ghostSelect = common.setActiveSkillCategories([ghost.category.id])
 ok(ghostSelect.applied.missing.includes('ghost'), 'missing 包含 ghost')
 
+console.log('\n10b. deferApply 保存只写库，applyActiveSkillCategories 统一重放目录')
+common.setActiveSkillCategories([writingId])
+ok(enabled('alpha') && disabled('gamma'), '重放前按写作分类生效')
+// 把 frontend 也启用，但保存时延迟应用：目录不应立刻变化
+const frontendDoc = common.getSkillCategories().categories.find((c) => c.id === frontendId)
+const deferred = common.saveSkillCategory({
+  id: frontendId,
+  name: frontendDoc.name,
+  skillDirs: ['alpha', 'beta', 'gamma'],
+  deferApply: true,
+})
+ok(deferred.applied === null, 'deferApply 保存不返回 applied')
+ok(disabled('gamma'), 'deferApply 保存后目录尚未重放')
+common.setActiveSkillCategories([writingId, frontendId])
+common.saveSkillCategory({
+  id: frontendId,
+  name: frontendDoc.name,
+  skillDirs: ['beta', 'gamma'],
+  deferApply: true,
+})
+const reapplied = common.applyActiveSkillCategories()
+ok(reapplied && reapplied.enabled.includes('gamma'), '统一重放后 gamma 启用')
+ok(!reapplied.failed.length, '统一重放没有失败项')
+
 console.log('\n11. 删除分类与指令回收')
 ok(common.deleteSkillCategory(ghost.category.id).success, '删除缺件分类')
 ok(common.deleteSkillCategory(frontendId).success, '删除前端分类')

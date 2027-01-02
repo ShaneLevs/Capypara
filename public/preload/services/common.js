@@ -924,6 +924,7 @@ const removeSkillFromCategories = (skillName) => {
 };
 
 // 新建或更新分类；id 为空表示新建。若该分类在已选集合里，保存后立即重新生效。
+// deferApply=true 时只写库、不重放目录：弹窗里连续勾选后由 applyActiveSkillCategories 统一应用一次。
 const saveSkillCategory = (category) => {
   const state = getSkillCategories();
   const id = category && category.id ? String(category.id) : newSkillCategoryId();
@@ -946,11 +947,19 @@ const saveSkillCategory = (category) => {
     (n) => !(state.enabled && state.activeIds.includes(id) && entry.skillDirs.includes(n)),
   );
   const next = { ...state, categories, extraSkillDirs, excludedSkillDirs };
-  const applied = state.enabled && state.activeIds.includes(id)
+  const deferApply = !!(category && category.deferApply === true);
+  const applied = state.enabled && state.activeIds.includes(id) && !deferApply
     ? applySkillCategories(next)
     : null;
   writeSkillCategories(next, applied);
   return { category: entry, activeIds: next.enabled ? next.activeIds : [], applied };
+};
+
+// 按当前已选分类重放一次目录（deferApply 保存后的统一应用入口）
+const applyActiveSkillCategories = () => {
+  const state = getSkillCategories();
+  if (!state.enabled) return null;
+  return applySkillCategories(state);
 };
 
 const deleteSkillCategory = (id) => {
@@ -1174,5 +1183,6 @@ module.exports = {
   saveSkillCategory,
   deleteSkillCategory,
   setActiveSkillCategories,
+  applyActiveSkillCategories,
   enforceActiveSkillCategories,
 };

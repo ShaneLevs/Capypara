@@ -487,6 +487,7 @@ window.services = {
   saveSkillCategory: common.saveSkillCategory,
   deleteSkillCategory: common.deleteSkillCategory,
   setActiveSkillCategories: common.setActiveSkillCategories,
+  applyActiveSkillCategories: common.applyActiveSkillCategories,
   // 通用库 provider + model → 各 Agent 模型配置下发
   dispatchCommonModel: dispatch.dispatchCommonModel,
   // 自动网关：本地模型代理（配置 / 启停 / 状态 / 下发）
